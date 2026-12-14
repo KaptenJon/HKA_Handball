@@ -19,8 +19,8 @@
         <ApplicationId>com.kaptenjon.hkahandball</ApplicationId>
 
         <!-- Versions: bump once when chat app tasks are complete, not per validation build -->
-        <ApplicationDisplayVersion>1.13.4</ApplicationDisplayVersion>
-        <ApplicationVersion>24</ApplicationVersion>
+        <ApplicationDisplayVersion>1.15.0</ApplicationDisplayVersion>
+        <ApplicationVersion>26</ApplicationVersion>
 
         <WindowsPackageType>None</WindowsPackageType>
 
@@ -64,6 +64,9 @@
 
         <!-- Raw Assets (also remove the "Resources\Raw" prefix) -->
         <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+        <!-- Exact catalog IDs are independent of platform CultureInfo and satellite packaging. -->
+        <EmbeddedResource Include="Resources\Localization\*.json" WithCulture="false"
+                          LogicalName="HKA_Handball.Localization.%(Filename)%(Extension)" />
     </ItemGroup>
 
     <ItemGroup>

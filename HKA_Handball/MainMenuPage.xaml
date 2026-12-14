@@ -1,96 +1,325 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:l="clr-namespace:HKA_Handball.Services"
              x:Class="HKA_Handball.MainMenuPage"
              BackgroundColor="{StaticResource ArenaNavy}"
              NavigationPage.HasNavigationBar="False">
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <!-- Menu design tokens. One card, flat sections separated by hairlines: fewer boxes,
+                 clearer hierarchy. Typography scale: 26 title / 22 card title / 15 body / 13 hint / 11 overline. -->
+            <Color x:Key="CardStroke">#2C4561</Color>
+            <Color x:Key="Hairline">#22FFFFFF</Color>
+            <Color x:Key="TrackNavy">#0B1624</Color>
+
+            <Style x:Key="OverlineStyle" TargetType="Label">
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="TextColor" Value="{StaticResource IceBlue}" />
+                <Setter Property="VerticalOptions" Value="Center" />
+            </Style>
+            <Style x:Key="HintStyle" TargetType="Label">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="LineHeight" Value="1.15" />
+                <Setter Property="TextColor" Value="{StaticResource MutedText}" />
+            </Style>
+            <Style x:Key="HairlineStyle" TargetType="BoxView">
+                <Setter Property="HeightRequest" Value="1" />
+                <Setter Property="Color" Value="{StaticResource Hairline}" />
+                <Setter Property="AutomationProperties.IsInAccessibleTree" Value="False" />
+            </Style>
+            <Style x:Key="SegmentButtonStyle" TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="HeightRequest" Value="44" />
+                <Setter Property="MinimumHeightRequest" Value="44" />
+                <Setter Property="CornerRadius" Value="11" />
+                <Setter Property="Padding" Value="4,0" />
+                <Setter Property="LineBreakMode" Value="WordWrap" />
+            </Style>
+            <Style x:Key="KitPreviewStyle" TargetType="Path">
+                <Setter Property="WidthRequest" Value="30" />
+                <Setter Property="HeightRequest" Value="30" />
+                <Setter Property="Aspect" Value="Uniform" />
+                <Setter Property="Data" Value="M 2,7 L 7,2 L 11,1 L 14,4 L 17,1 L 21,2 L 26,7 L 22,11 L 20,9 L 20,26 L 8,26 L 8,9 L 6,11 Z" />
+                <Setter Property="Stroke" Value="#D9FFFFFF" />
+                <Setter Property="StrokeThickness" Value="1.2" />
+                <Setter Property="VerticalOptions" Value="Center" />
+            </Style>
+        </ResourceDictionary>
+    </ContentPage.Resources>
     <ContentPage.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#172D48" Offset="0" />
-            <GradientStop Color="#09131F" Offset="1" />
+            <GradientStop Color="#1A3150" Offset="0" />
+            <GradientStop Color="#0E1B2C" Offset="0.55" />
+            <GradientStop Color="#070F19" Offset="1" />
         </LinearGradientBrush>
     </ContentPage.Background>
-    <ScrollView VerticalScrollBarVisibility="Default">
-        <VerticalStackLayout Padding="24,20" Spacing="18" MaximumWidthRequest="560"
-                             HorizontalOptions="Center">
-            <Grid ColumnDefinitions="64,*" ColumnSpacing="16">
-                <Border x:Name="BallFrame" BackgroundColor="{StaticResource AranasBlue}"
-                        Stroke="#4E9AEE" StrokeShape="RoundRectangle 18"
-                        WidthRequest="60" HeightRequest="60" Padding="0">
-                    <Label Text="HKA" TextColor="White" FontSize="18" FontAttributes="Bold"
-                           HorizontalOptions="Center" VerticalOptions="Center" />
-                </Border>
-                <VerticalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
-                    <Label Text="HKA HANDBALL" TextColor="White" FontSize="27"
-                           FontAttributes="Bold" CharacterSpacing="1" />
-                    <Label Text="Din hemmaplan. Ditt spel." TextColor="{StaticResource MutedText}"
-                           FontSize="13" />
-                </VerticalStackLayout>
-            </Grid>
+    <Grid IsClippedToBounds="True">
+        <!-- Decorative arena backdrop: floodlight glow plus the 6 m and 9 m lines seen from above.
+             Purely visual and outside the ScrollView so it never affects layout or touch input. -->
+        <Grid InputTransparent="True" IsClippedToBounds="True"
+              AutomationProperties.IsInAccessibleTree="False">
+            <BoxView HeightRequest="420" VerticalOptions="Start" InputTransparent="True">
+                <BoxView.Background>
+                    <RadialGradientBrush Center="0.5,0" Radius="0.75">
+                        <GradientStop Color="#3D2E7CF6" Offset="0" />
+                        <GradientStop Color="#002E7CF6" Offset="1" />
+                    </RadialGradientBrush>
+                </BoxView.Background>
+            </BoxView>
+            <Ellipse WidthRequest="640" HeightRequest="640" VerticalOptions="Start"
+                     HorizontalOptions="Center" TranslationY="-360" Fill="Transparent"
+                     Stroke="#17FFFFFF" StrokeThickness="2" StrokeDashArray="6,7"
+                     InputTransparent="True" />
+            <Ellipse WidthRequest="430" HeightRequest="430" VerticalOptions="Start"
+                     HorizontalOptions="Center" TranslationY="-270" Fill="#082E7CF6"
+                     Stroke="#26FFFFFF" StrokeThickness="2" InputTransparent="True" />
+        </Grid>
 
-            <Border BackgroundColor="{StaticResource SurfaceNavy}" Stroke="{StaticResource PanelStroke}"
-                    StrokeShape="RoundRectangle 22" Padding="22">
-                <VerticalStackLayout Spacing="14">
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="DAGS FÖR AVKAST" TextColor="{StaticResource IceBlue}"
-                               FontSize="11" FontAttributes="Bold" CharacterSpacing="2" />
-                        <Label Text="Välj din match" TextColor="White" FontSize="24" FontAttributes="Bold" />
-                        <Label Text="En riktig hall. Två lag. Helt offline."
-                               TextColor="{StaticResource MutedText}" FontSize="13" />
-                    </VerticalStackLayout>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                        <Button x:Name="SinglePlayerButton" Text="1 spelare" FontSize="16"
-                                FontAttributes="Bold" HeightRequest="54" CornerRadius="12"
-                                Style="{StaticResource PressableButtonStyle}" Clicked="OnSinglePlayer"
-                                SemanticProperties.Description="Starta match mot datorn" />
-                        <Button x:Name="TwoPlayerButton" Grid.Column="1" Text="2 spelare · lokal"
-                                FontSize="14" FontAttributes="Bold" HeightRequest="54" CornerRadius="12"
-                                BackgroundColor="#243D56" BorderColor="#4B6682" BorderWidth="1"
-                                Style="{StaticResource PressableButtonStyle}" Clicked="OnTwoPlayerLocal" />
-                    </Grid>
-                    <BoxView HeightRequest="1" Color="{StaticResource PanelStroke}" />
-                    <Label Text="Svårighetsgrad" FontSize="14" FontAttributes="Bold" TextColor="White" />
-                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                        <Button x:Name="EasyButton" Text="Lätt" FontSize="14" HeightRequest="44"
-                                CornerRadius="10" Clicked="OnSelectEasy" />
-                        <Button x:Name="MediumButton" Grid.Column="1" Text="Normal" FontSize="14"
-                                HeightRequest="44" CornerRadius="10" Clicked="OnSelectMedium" />
-                        <Button x:Name="HardButton" Grid.Column="2" Text="Svår" FontSize="14"
-                                HeightRequest="44" CornerRadius="10" Clicked="OnSelectHard" />
-                    </Grid>
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="Matchställ" FontSize="14" FontAttributes="Bold" TextColor="White" />
-                        <Label Text="Välj färg för hemma- och bortalaget."
-                               TextColor="{StaticResource MutedText}" FontSize="12" />
-                    </VerticalStackLayout>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
-                        <VerticalStackLayout Spacing="6">
-                            <Label Text="HEMMA" FontSize="11" CharacterSpacing="1"
-                                   FontAttributes="Bold" TextColor="{StaticResource MutedText}" />
-                            <Grid x:Name="HomeColorStack" ColumnDefinitions="*,*,*,*"
-                                  RowDefinitions="44,44" ColumnSpacing="6" RowSpacing="6" />
-                        </VerticalStackLayout>
-                        <VerticalStackLayout Grid.Column="1" Spacing="6">
-                            <Label Text="BORTA" FontSize="11" CharacterSpacing="1"
-                                   FontAttributes="Bold" TextColor="{StaticResource MutedText}" />
-                            <Grid x:Name="AwayColorStack" ColumnDefinitions="*,*,*,*"
-                                  RowDefinitions="44,44" ColumnSpacing="6" RowSpacing="6" />
+        <!-- Portrait: scrolling setup above a docked start bar. Wide landscape (see
+             ApplyLayoutMode): setup scrolls on the left, start panel sits on the right.
+             MenuContent width/margin is set from MenuScroll.SizeChanged so it can never clip horizontally. -->
+        <Grid x:Name="LayoutRoot" RowDefinitions="*,Auto" ColumnDefinitions="*,Auto">
+            <ScrollView x:Name="MenuScroll" Grid.ColumnSpan="2" VerticalScrollBarVisibility="Default"
+                        HorizontalScrollBarVisibility="Never">
+                <VerticalStackLayout x:Name="MenuContent" Padding="20,22,20,20" Spacing="18" MaximumWidthRequest="560"
+                                     HorizontalOptions="Start">
+                    <!-- Brand header -->
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                        <Border x:Name="BallFrame" Stroke="#83C5FF" StrokeThickness="1.5"
+                                StrokeShape="RoundRectangle 16" WidthRequest="56" HeightRequest="56"
+                                Padding="0" VerticalOptions="Center"
+                                AutomationProperties.IsInAccessibleTree="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#3F8DF5" Offset="0" />
+                                    <GradientStop Color="#003DA5" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.Shadow>
+                                <Shadow Brush="#2E7CF6" Opacity="0.45" Radius="18" Offset="0,5" />
+                            </Border.Shadow>
+                            <Label Text="HKA" TextColor="White" FontSize="17" FontAttributes="Bold"
+                                   CharacterSpacing="1" HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Border>
+                        <VerticalStackLayout Grid.Column="1" Spacing="5" VerticalOptions="Center">
+                            <Label Text="{l:Loc Key=BrandHeading}" TextColor="White" FontSize="26"
+                                   FontAttributes="Bold" CharacterSpacing="2" LineBreakMode="TailTruncation"
+                                   SemanticProperties.HeadingLevel="Level1" />
+                            <HorizontalStackLayout Spacing="8">
+                                <BoxView WidthRequest="20" HeightRequest="2" CornerRadius="1"
+                                         Color="{StaticResource FocusGold}" VerticalOptions="Center"
+                                         AutomationProperties.IsInAccessibleTree="False" />
+                                <Label Text="{l:Loc Key=Tagline}" TextColor="{StaticResource IceBlue}"
+                                       FontSize="13" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
                         </VerticalStackLayout>
                     </Grid>
-                    <BoxView HeightRequest="1" Color="{StaticResource PanelStroke}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <VerticalStackLayout Spacing="3" VerticalOptions="Center">
-                            <Label Text="Matchljud" FontSize="14" FontAttributes="Bold" TextColor="White" />
-                            <Label Text="Visselpipa, boll och publik." FontSize="12"
-                                   TextColor="{StaticResource MutedText}" />
-                        </VerticalStackLayout>
-                        <Switch x:Name="SoundSwitch" Grid.Column="1" IsToggled="True"
-                                OnColor="{StaticResource AranasBlueLight}" Toggled="OnSoundToggled"
-                                SemanticProperties.Description="Matchljud på eller av" />
+
+                    <!-- Setup card: one surface, three flat sections. -->
+                    <Border StrokeShape="RoundRectangle 24" Padding="0" StrokeThickness="1"
+                            Stroke="{StaticResource CardStroke}">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#1A3049" Offset="0" />
+                                <GradientStop Color="#112236" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Border.Shadow>
+                            <Shadow Brush="#000000" Opacity="0.5" Radius="26" Offset="0,14" />
+                        </Border.Shadow>
+                        <Grid RowDefinitions="3,*">
+                            <BoxView HeightRequest="3" AutomationProperties.IsInAccessibleTree="False">
+                                <BoxView.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#003DA5" Offset="0" />
+                                        <GradientStop Color="#83C5FF" Offset="0.6" />
+                                        <GradientStop Color="#FFD54F" Offset="1" />
+                                    </LinearGradientBrush>
+                                </BoxView.Background>
+                            </BoxView>
+                            <VerticalStackLayout Grid.Row="1" Padding="20,18,20,20" Spacing="18">
+                                <VerticalStackLayout Spacing="3">
+                                    <Label Text="{l:Loc Key=ReadyForThrowOff}" Style="{StaticResource OverlineStyle}"
+                                           TextColor="{StaticResource FocusGold}" />
+                                    <Label Text="{l:Loc Key=ChooseMatch}" TextColor="White" FontSize="22" FontAttributes="Bold"
+                                           SemanticProperties.HeadingLevel="Level2" />
+                                </VerticalStackLayout>
+
+                                <!-- 01 Matchställ -->
+                                <VerticalStackLayout Spacing="12">
+                                    <VerticalStackLayout Spacing="4">
+                                        <Label Style="{StaticResource OverlineStyle}" SemanticProperties.HeadingLevel="Level3">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="01  " TextColor="{StaticResource FocusGold}" />
+                                                    <Span Text="{l:Loc Key=KitsHeading}" />
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+                                        <Label Text="{l:Loc Key=KitsHint}"
+                                               Style="{StaticResource HintStyle}" />
+                                    </VerticalStackLayout>
+                                    <VerticalStackLayout Spacing="8">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                            <Label Text="{l:Loc Key=Home}" FontSize="11"
+                                                   FontAttributes="Bold" TextColor="{StaticResource MutedText}"
+                                                   VerticalOptions="Center" />
+                                            <Label x:Name="HomeColorNameLabel" Grid.Column="1" FontSize="13"
+                                                   FontAttributes="Bold" TextColor="White" VerticalOptions="Center"
+                                                   LineBreakMode="TailTruncation" />
+                                        </Grid>
+                                        <Grid x:Name="HomeColorStack" ColumnDefinitions="*,*,*,*"
+                                              RowDefinitions="44,44" ColumnSpacing="6" RowSpacing="6" />
+                                    </VerticalStackLayout>
+                                    <VerticalStackLayout Spacing="8">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                            <Label Text="{l:Loc Key=Away}" FontSize="11"
+                                                   FontAttributes="Bold" TextColor="{StaticResource MutedText}"
+                                                   VerticalOptions="Center" />
+                                            <Label x:Name="AwayColorNameLabel" Grid.Column="1" FontSize="13"
+                                                   FontAttributes="Bold" TextColor="White" VerticalOptions="Center"
+                                                   LineBreakMode="TailTruncation" />
+                                        </Grid>
+                                        <Grid x:Name="AwayColorStack" ColumnDefinitions="*,*,*,*"
+                                              RowDefinitions="44,44" ColumnSpacing="6" RowSpacing="6" />
+                                    </VerticalStackLayout>
+                                </VerticalStackLayout>
+
+                                <BoxView Style="{StaticResource HairlineStyle}" />
+
+                                <!-- 02 Svårighetsgrad: segmented control -->
+                                <VerticalStackLayout Spacing="10">
+                                    <Label Style="{StaticResource OverlineStyle}" SemanticProperties.HeadingLevel="Level3">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="02  " TextColor="{StaticResource FocusGold}" />
+                                                <Span Text="{l:Loc Key=DifficultyHeading}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                    <Border BackgroundColor="{StaticResource TrackNavy}" Stroke="{StaticResource CardStroke}"
+                                            StrokeThickness="1" StrokeShape="RoundRectangle 14" Padding="4">
+                                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+                                            <Button x:Name="EasyButton" Text="{l:Loc Key=DifficultyEasy}" Style="{StaticResource SegmentButtonStyle}"
+                                                    Clicked="OnSelectEasy" />
+                                            <Button x:Name="MediumButton" Grid.Column="1" Text="{l:Loc Key=DifficultyMedium}"
+                                                    Style="{StaticResource SegmentButtonStyle}" Clicked="OnSelectMedium" />
+                                            <Button x:Name="HardButton" Grid.Column="2" Text="{l:Loc Key=DifficultyHard}"
+                                                    Style="{StaticResource SegmentButtonStyle}" Clicked="OnSelectHard" />
+                                        </Grid>
+                                    </Border>
+                                    <Label x:Name="DifficultyHintLabel" Style="{StaticResource HintStyle}" />
+                                </VerticalStackLayout>
+
+                                <BoxView Style="{StaticResource HairlineStyle}" />
+
+                                <!-- 03 Matchljud -->
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" MinimumHeightRequest="44">
+                                    <VerticalStackLayout Spacing="4" VerticalOptions="Center">
+                                        <Label Style="{StaticResource OverlineStyle}" SemanticProperties.HeadingLevel="Level3">
+                                            <Label.FormattedText>
+                                                <FormattedString>
+                                                    <Span Text="03  " TextColor="{StaticResource FocusGold}" />
+                                                    <Span Text="{l:Loc Key=SoundHeading}" />
+                                                </FormattedString>
+                                            </Label.FormattedText>
+                                        </Label>
+                                        <Label Text="{l:Loc Key=SoundHint}" Style="{StaticResource HintStyle}" />
+                                    </VerticalStackLayout>
+                                    <Switch x:Name="SoundSwitch" Grid.Column="1"
+                                            VerticalOptions="Center" MinimumHeightRequest="44"
+                                            OnColor="{StaticResource AranasBlueLight}" ThumbColor="White"
+                                            SemanticProperties.Description="{l:Loc Key=SoundToggle}" />
+                                </Grid>
+                                <BoxView Style="{StaticResource HairlineStyle}" />
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="{l:Loc Key=Language}" Style="{StaticResource OverlineStyle}"
+                                           SemanticProperties.HeadingLevel="Level3" />
+                                    <Picker x:Name="LanguagePicker" Title="{l:Loc Key=Language}"
+                                            SemanticProperties.Description="{l:Loc Key=Language}"
+                                            TextColor="White" TitleColor="{StaticResource MutedText}"
+                                            MinimumHeightRequest="44" />
+                                </VerticalStackLayout>
+                            </VerticalStackLayout>
+                        </Grid>
+                    </Border>
+                    <Label x:Name="VersionLabel" FontSize="11" TextColor="{StaticResource MutedText}" Opacity="0.8"
+                           CharacterSpacing="0.5" HorizontalOptions="Center" />
+                </VerticalStackLayout>
+            </ScrollView>
+
+            <!-- Start dock: always reachable without scrolling, with a live match preview. -->
+            <Border x:Name="StartDock" Grid.Row="1" Grid.ColumnSpan="2" Padding="20,14,20,16"
+                    BackgroundColor="#F5101F31" Stroke="{StaticResource CardStroke}" StrokeThickness="1">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="24,24,0,0" />
+                </Border.StrokeShape>
+                <Border.Shadow>
+                    <Shadow Brush="#000000" Opacity="0.5" Radius="20" Offset="0,-6" />
+                </Border.Shadow>
+                <VerticalStackLayout Spacing="12" MaximumWidthRequest="560">
+                    <!-- Match preview: flat row, no extra box. -->
+                    <Grid x:Name="MatchSummary" ColumnDefinitions="*,Auto,*" ColumnSpacing="10"
+                          RowDefinitions="Auto,Auto" RowSpacing="6">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <Path x:Name="HomeKitIcon" Style="{StaticResource KitPreviewStyle}"
+                                  AutomationProperties.IsInAccessibleTree="False" />
+                            <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Center">
+                                <Label Text="{l:Loc Key=Home}" FontSize="10" FontAttributes="Bold"
+                                       TextColor="{StaticResource MutedText}" />
+                                <Label x:Name="HomeSummaryLabel" FontSize="15" FontAttributes="Bold"
+                                       TextColor="White" LineBreakMode="TailTruncation" />
+                            </VerticalStackLayout>
+                        </Grid>
+                        <Label Grid.Column="1" Text="{l:Loc Key=Versus}" FontSize="11" FontAttributes="Bold"
+                               TextColor="{StaticResource FocusGold}" VerticalOptions="Center" />
+                        <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <VerticalStackLayout Spacing="0" VerticalOptions="Center">
+                                <Label Text="{l:Loc Key=Away}" FontSize="10" FontAttributes="Bold"
+                                       TextColor="{StaticResource MutedText}" HorizontalTextAlignment="End" />
+                                <Label x:Name="AwaySummaryLabel" FontSize="15" FontAttributes="Bold"
+                                       TextColor="White" LineBreakMode="TailTruncation" HorizontalTextAlignment="End" />
+                            </VerticalStackLayout>
+                            <Path x:Name="AwayKitIcon" Grid.Column="1" Style="{StaticResource KitPreviewStyle}"
+                                  AutomationProperties.IsInAccessibleTree="False" />
+                        </Grid>
+                        <Border Grid.Row="1" Grid.ColumnSpan="3" HorizontalOptions="Center" Padding="10,3"
+                                BackgroundColor="#1F3A57" StrokeThickness="0" StrokeShape="RoundRectangle 10">
+                            <Label x:Name="DifficultySummaryLabel" FontSize="11" FontAttributes="Bold"
+                                   CharacterSpacing="0.5" TextColor="{StaticResource IceBlue}" />
+                        </Border>
                     </Grid>
+                    <Grid x:Name="StartButtons" ColumnDefinitions="*,*" ColumnSpacing="10" RowSpacing="10">
+                        <Border x:Name="SinglePlayerFrame" StrokeShape="RoundRectangle 14" Stroke="#83C5FF"
+                                StrokeThickness="1" Padding="0">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#3F8DF5" Offset="0" />
+                                    <GradientStop Color="#0A4FC4" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.Shadow>
+                                <Shadow Brush="#2E7CF6" Opacity="0.45" Radius="16" Offset="0,6" />
+                            </Border.Shadow>
+                            <Button x:Name="SinglePlayerButton" Text="{l:Loc Key=SinglePlayer}" FontSize="17" LineBreakMode="WordWrap"
+                                    FontAttributes="Bold" HeightRequest="56" CornerRadius="14"
+                                    BackgroundColor="Transparent" TextColor="White"
+                                    Style="{StaticResource PressableButtonStyle}" Clicked="OnSinglePlayer"
+                                    SemanticProperties.Description="{l:Loc Key=SinglePlayerDescription}" />
+                        </Border>
+                        <Button x:Name="TwoPlayerButton" Grid.Column="1" Text="{l:Loc Key=TwoPlayers}" LineBreakMode="WordWrap"
+                                FontSize="15" FontAttributes="Bold" HeightRequest="56" CornerRadius="14"
+                                BackgroundColor="#22405E" TextColor="White"
+                                Style="{StaticResource PressableButtonStyle}" Clicked="OnTwoPlayerLocal"
+                                SemanticProperties.Description="{l:Loc Key=TwoPlayersDescription}" />
+                    </Grid>
+                    <Label x:Name="ModeHintLabel" Style="{StaticResource HintStyle}" FontSize="12"
+                           HorizontalTextAlignment="Center"
+                           Text="{l:Loc Key=MatchModesHint}" />
                 </VerticalStackLayout>
             </Border>
-            <Label x:Name="VersionLabel" FontSize="11" TextColor="{StaticResource MutedText}"
-                   HorizontalOptions="Center" />
-        </VerticalStackLayout>
-    </ScrollView>
+        </Grid>
+    </Grid>
 </ContentPage>
