@@ -4,6 +4,7 @@ using HKA_Handball.Controls;
 using HKA_Handball.Services;
 using ControlsApplication = Microsoft.Maui.Controls.Application;
 using G = Microsoft.Maui.Graphics;
+using L = HKA_Handball.Services.Localization;
 #if WINDOWS
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
@@ -24,10 +25,12 @@ public partial class GamePage : ContentPage
     readonly GameMode _gameMode;
     long _lastFrameTimestamp;
     double _accumulatedFrameSeconds;
+    bool _leaveConfirmationActive;
 #if WINDOWS
     HashSet<VirtualKey> _keysDown = new();
     UIElement? _winKeyTarget;
     bool _advanceHeld;
+    bool _pauseKeyHeld;
 #endif
 
     /// <summary>Parameterless constructor for XAML previewer. Sound effects are disabled.</summary>
@@ -41,12 +44,20 @@ public partial class GamePage : ContentPage
         _state = new GameState(mode, difficulty);
 
         InitializeComponent();
+        foreach (var button in new[] { CameraButton, PauseButton, ResumeButton, NewMatchButton, MenuButton,
+                     PassUpButton, PassDownButton, AwayPassUpButton, AwayPassDownButton,
+                     SwitchDefenderButton, AwaySwitchDefenderButton })
+            button.FlowDirection = L.TextDirection;
+        StatusBadge.FlowDirection = L.TextDirection;
+        MatchActionsPanel.FlowDirection = L.TextDirection;
+        ApplyTeamControlAccents(homeColors, awayColors);
         _drawable = new GameDrawable(_state, homeColors, awayColors);
 #if ANDROID
         _drawable.GetCanvasPixelSize = () => GameView.Handler?.PlatformView is Android.Views.View view
             ? new Size(view.Width, view.Height) : default;
 #endif
         GameView.Drawable = _drawable;
+        UpdateCameraButtonText();
 
         _state.GameEvent += OnGameEvent;
         _state.InputResetRequested += ResetInputState;
@@ -104,9 +115,27 @@ public partial class GamePage : ContentPage
         _timer.Start();
     }
 
+    // Tint each player's control cluster with their team colour so it is obvious who controls what.
+    void ApplyTeamControlAccents(TeamColorOption? homeColors, TeamColorOption? awayColors)
+    {
+        if (homeColors is not null)
+        {
+            var home = Color.FromArgb(homeColors.Light);
+            JoystickPanel.Stroke = Player1Buttons.Stroke = home;
+            JoystickPanel.StrokeThickness = Player1Buttons.StrokeThickness = 2;
+        }
+        if (awayColors is not null)
+        {
+            var away = Color.FromArgb(awayColors.Light);
+            Joystick2Panel.Stroke = Player2Buttons.Stroke = away;
+            Joystick2Panel.StrokeThickness = Player2Buttons.StrokeThickness = 2;
+        }
+    }
+
     void LayoutTouchControls()
     {
         if (Width <= 0 || Height <= 0) return;
+        bool narrowHud = Width < 560;
         double joystickSize = Width < 760 || Height < 420 ? 88 : 112;
         double actionWidth = Width < 640 ? 172 : 196;
         if (_gameMode == GameMode.TwoPlayerLocal && Width >= 512)
@@ -115,7 +144,9 @@ public partial class GamePage : ContentPage
         Joystick2.WidthRequest = Joystick2.HeightRequest = joystickSize;
         Player1Buttons.WidthRequest = Player2Buttons.WidthRequest = actionWidth;
         bool compact = Height < 420;
-        float courtTopInset = compact || _gameMode == GameMode.SinglePlayer ? 76 : 100;
+        float courtTopInset = narrowHud ? 178 : _gameMode == GameMode.SinglePlayer ? 88 : 112;
+        CameraButton.Margin = PauseButton.Margin = new Microsoft.Maui.Thickness(8, narrowHud ? 88 : 8, 8, 0);
+        CameraButton.MaximumWidthRequest = PauseButton.MaximumWidthRequest = Math.Max(0, Width / 2 - 20);
         double controlOverhead = 44 + (compact ? 4 + 12 : 6 + 16) + 16;
         double maxGoalHeight = compact
             ? Math.Clamp(Height - courtTopInset - controlOverhead - Math.Max(90, Height * 0.32), 72, 110)
@@ -134,12 +165,18 @@ public partial class GamePage : ContentPage
         PassUpButton.Padding = PassDownButton.Padding =
             AwayPassUpButton.Padding = AwayPassDownButton.Padding = new Microsoft.Maui.Thickness(6, 0);
         _drawable.CourtTopInset = courtTopInset;
-        if (_gameMode == GameMode.SinglePlayer)
+        if (_gameMode == GameMode.SinglePlayer && !narrowHud)
         {
             StatusBadge.VerticalOptions = LayoutOptions.End;
             StatusBadge.Margin = new Microsoft.Maui.Thickness(joystickSize + 36, 0, actionWidth + 36, 20);
         }
+        else
+        {
+            StatusBadge.VerticalOptions = LayoutOptions.Start;
+            StatusBadge.Margin = new Microsoft.Maui.Thickness(12, narrowHud ? 136 : 88, 12, 0);
+        }
         StatusBadge.MaximumWidthRequest = Math.Max(0, Width - 32);
+        MatchActionsPanel.MaximumWidthRequest = Math.Max(0, Width - 24);
         if (_gameMode == GameMode.TwoPlayerLocal)
         {
             bool stacked = Width < 512;
@@ -156,9 +193,49 @@ public partial class GamePage : ContentPage
         GameView.Invalidate();
     }
 
+    protected override bool OnBackButtonPressed()
+    {
+        if (_leaveConfirmationActive)
+            return true;
+
+        if (!_state.IsPaused && !_state.IsMatchOver)
+        {
+            _soundManager?.StopAll();
+            ResetInputState();
+            _state.IsPaused = true;
+            UpdateMatchActions();
+            GameView.Invalidate();
+            return true;
+        }
+
+        _ = ConfirmLeaveMatchAsync();
+        return true;
+    }
+
+    async Task ConfirmLeaveMatchAsync()
+    {
+        if (_leaveConfirmationActive) return;
+        _leaveConfirmationActive = true;
+        try
+        {
+            string message = L.Text(_state.IsMatchOver ? "LeaveFinished" : "LeaveInProgress");
+            bool leave = await DisplayAlertAsync(L.Text("LeaveTitle"), message, L.Text("Leave"), L.Text("Stay"), L.TextDirection);
+            if (leave && Navigation.NavigationStack.Count > 1)
+                await Navigation.PopAsync();
+        }
+        finally
+        {
+            _leaveConfirmationActive = false;
+        }
+    }
+
     protected override void OnAppearing()
     {
         base.OnAppearing();
+#if ANDROID
+        if (Microsoft.Maui.ApplicationModel.Platform.CurrentActivity is Android.App.Activity activity)
+            activity.RequestedOrientation = Android.Content.PM.ScreenOrientation.SensorLandscape;
+#endif
         ResetInputState();
         if (!_timer.IsRunning)
             _timer.Start();
@@ -174,6 +251,7 @@ public partial class GamePage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        _soundManager?.StopAll();
         ResetInputState();
         _timer.Stop();
 
@@ -183,6 +261,7 @@ public partial class GamePage : ContentPage
             Window.Resumed -= OnWindowResumed;
         }
 #if WINDOWS
+        _pauseKeyHeld = false;
         if (_winKeyTarget is not null)
         {
             _winKeyTarget.KeyDown -= OnWinKeyDown;
@@ -207,7 +286,11 @@ public partial class GamePage : ContentPage
 
     void OnWindowStopped(object? sender, EventArgs e)
     {
+        _soundManager?.StopAll();
         ResetInputState();
+#if WINDOWS
+        _pauseKeyHeld = false;
+#endif
         // Auto-pause when the app goes to background (minimized)
         if (!_state.IsMatchOver && !_state.IsHalfTime)
             _state.IsPaused = true;
@@ -227,6 +310,7 @@ public partial class GamePage : ContentPage
         _lastFrameTimestamp = now;
         if (_state.IsPaused)
         {
+            UpdateMatchActions();
             _accumulatedFrameSeconds = 0;
             // Hide all controls while paused
             PassUpButton.IsVisible = false;
@@ -270,6 +354,15 @@ public partial class GamePage : ContentPage
             else
                 _state.AwayAdvanceReleased();
         }
+
+        // Refresh the controls from the new state, including half/full-time transitions.
+        _accumulatedFrameSeconds += Math.Min(elapsed, 0.096);
+        while (_accumulatedFrameSeconds >= GameState.SimulationStepSeconds)
+        {
+            _accumulatedFrameSeconds -= GameState.SimulationStepSeconds;
+            _state.Update(GameState.SimulationStepSeconds);
+        }
+        UpdateMatchActions();
 
         var defending = _state.IsHomeDefending;
         bool awayAttacking = _state.BallOwnerType == BallOwnershipType.Opponent;
@@ -325,17 +418,11 @@ public partial class GamePage : ContentPage
             AwayGoalAim.InvalidateView();
         }
 
-        // Fixed simulation steps preserve rule/AI tick durations when Android drops a frame.
-        _accumulatedFrameSeconds += Math.Min(elapsed, 0.096);
-        while (_accumulatedFrameSeconds >= GameState.SimulationStepSeconds)
-        {
-            _accumulatedFrameSeconds -= GameState.SimulationStepSeconds;
-            _state.Update(GameState.SimulationStepSeconds);
-        }
-        string notification = GetMatchNotification(_state.StatusText);
+        string status = _state.StatusText;
+        string notification = GetMatchNotification(status);
         StatusLabel.Text = notification;
         // Highlight warnings (passive-play etc.) in amber so they read as an alert, not just info.
-        StatusLabel.TextColor = notification.StartsWith('⚠') ? Colors.Orange : Color.FromArgb("#F4F4F4");
+        StatusLabel.TextColor = status.StartsWith('⚠') ? Colors.Orange : Color.FromArgb("#F4F4F4");
         StatusAccent.Color = _state.PassivePlayWarningActive
             ? Colors.Orange
             : _state.IsGoalCelebration
@@ -343,7 +430,7 @@ public partial class GamePage : ContentPage
                 : _state.IsRestartingAfterGoal
                     ? Colors.CornflowerBlue
                     : Color.FromArgb("#66FFFFFF");
-        StatusBadge.IsVisible = !string.IsNullOrWhiteSpace(notification);
+        StatusBadge.IsVisible = !string.IsNullOrWhiteSpace(notification) && !_state.IsMatchOver && !_state.IsHalfTime;
         GameView.Invalidate();
     }
 
@@ -356,21 +443,72 @@ public partial class GamePage : ContentPage
             || status.StartsWith("Borta försvarare #", StringComparison.Ordinal))
             return "";
 
-        return status switch
+        // Core emits invariant Swedish status IDs; never feed translated text back into gameplay.
+        string? key = status switch
         {
-            "Lös boll" or "Auto-studs" or "Skott!" or "Motståndaren skjuter!" or "Borta skjuter!"
-                or "Pass i luften" or "Kontring!" or "Genombrott!" or "Kontringsavslut!"
-                or "Kantavslut!" or "Distansskott!" or "Snabbt avslut!" => "",
-            "MÅL! 🎉" => "Mål – hemma!",
-            "Borta gör mål!" => "Mål – borta!",
-            "STRAFFMÅL! 🎉" => "Straffmål – hemma!",
-            "Borta straffmål!" => "Straffmål – borta!",
-            _ => status
+            "MÅL! 🎉" => "StatusHomeGoal",
+            "Borta gör mål!" => "StatusAwayGoal",
+            "STRAFFMÅL! 🎉" => "StatusHomePenaltyGoal",
+            "Borta straffmål!" => "StatusAwayPenaltyGoal",
+            "Boll upptagen - passa/skjut inom 3 steg" => "StatusPickedUpBall",
+            "HALVTID" => "HalfTime",
+            "SLUTSIGNAL" => "FullTime",
+            "Seger!" => "Win",
+            "Förlust" => "Loss",
+            "Oavgjort" => "Draw",
+            "Passivt spel: motståndarboll" => "StatusPassiveAwayBall",
+            "Passivt spel: hemmaboll" => "StatusPassiveHomeBall",
+            "⚠ Passivt spel - skjut!" => "StatusPassiveShoot",
+            "⚠ Passivt spel - avsluta!" => "StatusPassiveFinish",
+            "Spelare utvisad: motståndarboll" => "StatusSuspendedTurnover",
+            "Målgård: motståndarboll" => "StatusGoalAreaTurnover",
+            "Passbrytning!" => "StatusPassIntercepted",
+            "Målvaktsräddning!" or "Målvaktsräddning" => "StatusSave",
+            "Brytning av försvarare!" or "Brytning av försvarare" => "StatusDefenderInterception",
+            "Skott utanför" => "StatusShotWide",
+            "Avkast" => "StatusThrowOff",
+            "Straffskytte - Hemma" => "StatusPenaltyHome",
+            "Straffskytte - Borta" => "StatusPenaltyAway",
+            "Frikast - Hemma startar" => "StatusFreeThrowHome",
+            "Frikast - Borta startar" => "StatusFreeThrowAway",
+            "Frikast" => "StatusFreeThrow",
+            "7-meterstraff + 2 min utvisning!" or "7m + 2 min utvisning!" => "StatusPenaltySuspension",
+            "2 min utvisning + frikast!" => "StatusSuspensionFreeThrow",
+            "Frikast - snabbt uppspel!" => "StatusQuickFreeThrow",
+            "Tappad boll: motståndarboll" => "StatusLostBall",
+            "Boll vunnen!" => "StatusWonBall",
+            "Avkast - Andra halvlek" => "StatusSecondHalfThrowOff",
+            "Avkast - Ny match!" => "StatusNewMatchThrowOff",
+            "7-meterstraff! Hemma skjuter" => "StatusSevenMeterHome",
+            "7-meterstraff! Borta skjuter" => "StatusSevenMeterAway",
+            "Straffskytte: Målvaktsräddning!" => "StatusPenaltySave",
+            "Straff missat" => "StatusPenaltyMiss",
+            _ => null
         };
+        if (key is not null) return L.Text(key);
+
+        const string separator = " - frikast ";
+        int split = status.IndexOf(separator, StringComparison.Ordinal);
+        if (split < 0) return ""; // Continuous actions and possession changes remain intentionally silent.
+        string? violation = status[..split] switch
+        {
+            "Dubbelstuds" => "StatusDoubleDribble",
+            "3 steg" => "StatusThreeSteps",
+            "Hållen boll i 3 sekunder" => "StatusHeldBall",
+            _ => null
+        };
+        string? restart = status[(split + separator.Length)..] switch
+        {
+            "Hemma" => "StatusViolationFreeThrowHome",
+            "Borta" => "StatusViolationFreeThrowAway",
+            _ => null
+        };
+        return violation is not null && restart is not null ? L.Format(restart, L.Text(violation)) : "";
     }
 
     void OnTapped(object? sender, TappedEventArgs e)
     {
+        if (_state.IsMatchOver || _leaveConfirmationActive) return;
         var pos = e.GetPosition(GameView);
         if (pos is Point p)
         {
@@ -379,17 +517,64 @@ public partial class GamePage : ContentPage
             {
                 ResetInputState();
                 _state.IsPaused = false;
-                return;
-            }
-            // If match is over, restart on tap
-            if (_state.IsMatchOver)
-            {
-                ResetInputState();
-                _state.RestartMatch();
+                UpdateMatchActions();
+                GameView.Invalidate();
                 return;
             }
             _state.TargetPoint = _drawable.ScreenToCourt(p, new Size(GameView.Width, GameView.Height));
         }
+    }
+
+    void OnPauseClicked(object? sender, EventArgs e)
+    {
+        if (_leaveConfirmationActive || _state.IsMatchOver || (_state.IsHalfTime && !_state.IsPaused)) return;
+        TogglePause();
+        _soundManager?.PlayClick();
+    }
+
+    void TogglePause()
+    {
+        if (_leaveConfirmationActive || _state.IsMatchOver || (_state.IsHalfTime && !_state.IsPaused)) return;
+        ResetInputState();
+        _state.IsPaused = !_state.IsPaused;
+        if (_state.IsPaused)
+            _soundManager?.StopAll();
+        UpdateMatchActions();
+        GameView.Invalidate();
+    }
+
+    void OnNewMatchClicked(object? sender, EventArgs e)
+    {
+        if (!_state.IsMatchOver) return;
+        _soundManager?.StopAll();
+        _soundManager?.PlayClick();
+        ResetInputState();
+        _state.RestartMatch();
+        UpdateMatchActions();
+        GameView.Invalidate();
+    }
+
+    async void OnMenuClicked(object? sender, EventArgs e)
+    {
+        _soundManager?.PlayClick();
+        if (_state.IsPaused)
+        {
+            await ConfirmLeaveMatchAsync();
+            return;
+        }
+        if (Navigation.NavigationStack.Count > 1)
+            await Navigation.PopAsync();
+    }
+
+    void UpdateMatchActions()
+    {
+        bool over = _state.IsMatchOver;
+        bool paused = _state.IsPaused;
+        PauseButton.IsVisible = !over && !_state.IsHalfTime && !paused;
+        CameraButton.IsVisible = !over && !_state.IsHalfTime && !paused;
+        MatchActionsPanel.IsVisible = over || paused;
+        ResumeButton.IsVisible = !over && paused;
+        NewMatchButton.IsVisible = over;
     }
 
     void OnCameraClicked(object? sender, EventArgs e)
@@ -406,13 +591,13 @@ public partial class GamePage : ContentPage
 
     void UpdateCameraButtonText()
     {
-        string mode = _drawable.CameraMode switch
+        string mode = L.Text(_drawable.CameraMode switch
         {
-            CourtCameraMode.BroadcastFollow => "TV f\u00f6lj",
-            CourtCameraMode.Tactical => "plan",
-            _ => "TV fast"
-        };
-        CameraButton.Text = Width < 640 ? mode : $"Kamera: {mode}";
+            CourtCameraMode.BroadcastFollow => "CameraFollow",
+            CourtCameraMode.Tactical => "CameraTactical",
+            _ => "CameraFixed"
+        });
+        CameraButton.Text = Width < 640 ? mode : L.Format("CameraFormat", mode);
     }
 
     void OnPassUp(object? sender, EventArgs e)
@@ -440,16 +625,37 @@ public partial class GamePage : ContentPage
 #if WINDOWS
     void OnWinKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        _keysDown.Add(e.Key);
+        if (e.Key == VirtualKey.Escape)
+        {
+            if (_pauseKeyHeld) return;
+            _pauseKeyHeld = true;
+            TogglePause();
+            e.Handled = true;
+            return;
+        }
+        if (!_keysDown.Add(e.Key)) return;
+        if (_state.IsPaused || _state.IsHalfTime || _state.IsMatchOver) return;
+        switch (e.Key)
+        {
+            case VirtualKey.Q: _state.QueuePassVertical(-1); break;
+            case VirtualKey.E: _state.QueuePassVertical(1); break;
+            case VirtualKey.B: _state.QueueDribble(); break;
+            case VirtualKey.F: _state.QueueShoot(); break;
+            case VirtualKey.R: _state.SwitchControlledDefender(); break;
+            case VirtualKey.H: _state.ShowKeyboardHelp = !_state.ShowKeyboardHelp; break;
+        }
         UpdateKeyboardInput();
     }
     void OnWinKeyUp(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.Escape)
+            _pauseKeyHeld = false;
         _keysDown.Remove(e.Key);
         UpdateKeyboardInput();
     }
     void UpdateKeyboardInput()
     {
+        if (_state.IsPaused || _state.IsHalfTime || _state.IsMatchOver) return;
         double x = 0, y = 0;
         if (_keysDown.Contains(VirtualKey.W) || _keysDown.Contains(VirtualKey.Up)) y -= 1;
         if (_keysDown.Contains(VirtualKey.S) || _keysDown.Contains(VirtualKey.Down)) y += 1;
@@ -461,20 +667,6 @@ public partial class GamePage : ContentPage
         _state.ActiveMoveInput = new Point(x * maxSpeed, y * maxSpeed);
         if (_keysDown.Contains(VirtualKey.Space)) _advanceHeld = true; else _advanceHeld = false;
 
-        // Keyboard actions: Remove key from set after triggering to ensure single-fire per press.
-        // Keys re-enter the set only via OnWinKeyDown (new key press event).
-        if (_keysDown.Contains(VirtualKey.Q)) { _keysDown.Remove(VirtualKey.Q); _state.QueuePassVertical(-1); }
-        if (_keysDown.Contains(VirtualKey.E)) { _keysDown.Remove(VirtualKey.E); _state.QueuePassVertical(1); }
-        if (_keysDown.Contains(VirtualKey.B)) { _keysDown.Remove(VirtualKey.B); _state.QueueDribble(); }
-        if (_keysDown.Contains(VirtualKey.F)) { _keysDown.Remove(VirtualKey.F); _state.QueueShoot(); }
-        if (_keysDown.Contains(VirtualKey.R)) { _keysDown.Remove(VirtualKey.R); _state.SwitchControlledDefender(); }
-        if (_keysDown.Contains(VirtualKey.H)) { _keysDown.Remove(VirtualKey.H); _state.ShowKeyboardHelp = !_state.ShowKeyboardHelp; }
-        if (_keysDown.Contains(VirtualKey.Escape))
-        {
-            _keysDown.Remove(VirtualKey.Escape);
-            _state.IsPaused = !_state.IsPaused;
-            ResetInputState();
-        }
     }
 #endif
 
@@ -499,18 +691,24 @@ public partial class GamePage : ContentPage
                 _soundManager.PlayPass();
                 break;
             case GameEventType.Save:
+                _soundManager.PlaySave();
                 break;
             case GameEventType.Interception:
+                _soundManager.PlayInterception();
                 break;
             case GameEventType.Whistle:
-            case GameEventType.HalfTime:
-            case GameEventType.FullTime:
             case GameEventType.PenaltyAwarded:
                 _soundManager.PlayWhistle();
                 break;
+            case GameEventType.HalfTime:
+                _soundManager.PlayHalfTime();
+                break;
+            case GameEventType.FullTime:
+                _soundManager.PlayFullTime();
+                break;
             case GameEventType.Suspension:
                 if (!_state.IsPenaltyActive)
-                    _soundManager.PlayWhistle();
+                    _soundManager.PlaySuspension();
                 break;
         }
     }
@@ -526,11 +724,17 @@ public class Actor
     public double BaseY;
     public double BaseX;
     public bool WasAdvancing; // track if this actor initiated advance
-    public int SuspensionTicks; // remaining ticks of 2-minute suspension (0 = active)
-    public bool IsSuspended => SuspensionTicks > 0;
+    public double SuspensionGameSecondsRemaining;
+    public bool IsSuspended => SuspensionGameSecondsRemaining > 0;
     public Point PreviousPosition;
     public double MovementSpeed;
     public double StridePhase;
+    // Off-ball tactical repositioning around the formation spot (see GameState.ApplyTacticalMovement)
+    public Point TacticalOffset;
+    public Point TacticalOffsetTarget;
+    public double TacticalDecisionSeconds;
+    public int TacticalPhase; // 0 = none, 1 = attacking, -1 = defending
+    public int TacticalBallSide;
 }
 
 // ── Confetti particle for goal celebration ──
@@ -601,8 +805,8 @@ public class GameState
     const double PenaltySaveChance = 0.45; // 45% GK save on penalties
     const double PenaltyAwardChance = 0.12; // reduced by 60% (was 0.30) for fewer penalty calls
 
-    // 2-minute suspension constants (approximate at ~62.5fps from 0.016f dt)
-    const int SuspensionDurationTicks = 7500; // ~2 real minutes at ~62.5fps
+    // Two minutes of match-clock time
+    const double SuspensionDurationGameSeconds = 2 * 60;
     const double SuspensionChance = 0.05; // general foul-check chance for a suspension; reduced from 0.12 for fewer suspensions
 
     // Shot distance factor constants
@@ -633,6 +837,26 @@ public class GameState
     const double AIOutfieldMaxSpeed = 260;
     const double AIOutfieldAcceleration = 900;
     const double AIOutfieldDeceleration = 1100;
+
+    // Natural off-ball movement once players have settled into formation
+    const double TacticalSettleDistance = 70; // only adjust once near the formation spot
+    const double TacticalMinDecisionSeconds = 0.9;
+    const double TacticalMaxDecisionSeconds = 2.4;
+    const double TacticalBallSideReactionSeconds = 0.35; // base delay before reacting to a ball-side switch
+    const double TacticalHoldChance = 0.3; // chance to hold the current spot for another interval
+    const double TacticalOffsetResponse = 2.2; // 1/s exponential smoothing of the offset target
+    const double TacticalMaxOffset = 38;
+    const double TacticalMinChange = 6; // ignore adjustments too small to read as intent (no jitter)
+    const double TacticalBallSideLaneWidth = 130;
+    const double DefenseBallSideStepOut = 16;
+    const double DefenseHelpSideTuck = 14;
+    const double DefenseLateralShade = 14;
+    const double DefenseAdvancedDepthVariation = 12;
+    const double AttackSupportRunDepth = 28;
+    const double AttackGapLateral = 22;
+    const double AttackWidthVariation = 18;
+    const double AttackResetDepth = 20;
+    const double PivotSlideRange = 32;
 
     // Free throw positioning
     public const double FreeThrowMinDefenderDistance = 45; // ~3 meters — IHF minimum distance defenders must keep
@@ -1526,9 +1750,19 @@ public class GameState
         _defenderAdvanceBoost = false;
     }
 
+    static void AdvanceSuspensions(Actor[] team, double elapsedMatchSeconds)
+    {
+        foreach (var player in team)
+        {
+            if (!player.IsSuspended) continue;
+            double remaining = player.SuspensionGameSecondsRemaining - elapsedMatchSeconds;
+            player.SuspensionGameSecondsRemaining = remaining > 0.0000001 ? remaining : 0;
+        }
+    }
+
     public void Update(double dt)
     {
-        if (IsPaused || dt <= 0) return;
+        if (IsPaused || IsMatchOver || !double.IsFinite(dt) || dt <= 0) return;
         SimulationSeconds += dt;
         if (_awayPassCooldownTicks > 0)
             _awayPassCooldownTicks--;
@@ -1607,10 +1841,14 @@ public class GameState
         // Match clock
         if (!IsMatchOver && !IsHalfTime && !_resettingAfterGoal)
         {
-            MatchClockSeconds += dt * GameTimeMultiplier;
+            double previousClock = MatchClockSeconds;
+            MatchClockSeconds = Math.Min(HalfDurationSeconds, MatchClockSeconds + dt * GameTimeMultiplier);
+            double elapsedMatchSeconds = MatchClockSeconds - previousClock;
+            AdvanceSuspensions(HomePlayers, elapsedMatchSeconds);
+            AdvanceSuspensions(AwayPlayers, elapsedMatchSeconds);
+
             if (MatchClockSeconds >= HalfDurationSeconds)
             {
-                MatchClockSeconds = HalfDurationSeconds;
                 if (CurrentHalf == 1)
                 {
                     IsHalfTime = true;
@@ -1666,11 +1904,6 @@ public class GameState
         // Fast break timers
         if (_homeFastBreakTicks > 0) _homeFastBreakTicks--;
         if (_awayFastBreakTicks > 0) _awayFastBreakTicks--;
-
-        // Suspension timers
-        foreach (var team in new[] { HomePlayers, AwayPlayers })
-            foreach (var a in team)
-                if (a.SuspensionTicks > 0) a.SuspensionTicks--;
 
         // Passive play tracking
         bool isHomePassivePossession = BallOwnerType == BallOwnershipType.Player && !_shootActive && !_passActive && !_dribbleActive;
@@ -1942,12 +2175,16 @@ public class GameState
             {
                 var defensiveTarget = GetDefensiveTarget(
                     i, AwayPlayers, awayAttackFocusIndex, homeDefenseBallY, homePressingDefenderIndex, homeDefending: true);
+                defensiveTarget = ApplyTacticalMovement(p, i, defensiveTarget, homeTeam: true, defending: true,
+                    homeDefenseBallY, dt, suppressDrift: i == homePressingDefenderIndex);
                 MoveActorTowardTarget(p, GetDefensiveMovementTarget(p.Position, defensiveTarget, homeDefending: true), dt);
                 ClampActor(p);
                 continue;
             }
             double movementSpeedMultiplier = (_passActive && i == _passTargetHomeIndex) ? 1.5 : 1.0;
             var attackTarget = GetAttackingPosition(i, homeAttacking: true);
+            attackTarget = ApplyTacticalMovement(p, i, attackTarget, homeTeam: true, defending: false, BallPos.Y, dt,
+                suppressDrift: (_passActive && i == _passTargetHomeIndex) || _homeFastBreakTicks > 0);
             MoveActorTowardTarget(p, GetOutfieldMovementTarget(p.Position, attackTarget), dt, movementSpeedMultiplier);
             ClampActor(p);
         }
@@ -2088,6 +2325,8 @@ public class GameState
 
                 var defensiveTarget = GetDefensiveTarget(
                     i, HomePlayers, homeAttackFocusIndex, awayDefenseBallY, awayPressingDefenderIndex, homeDefending: false);
+                defensiveTarget = ApplyTacticalMovement(a, i, defensiveTarget, homeTeam: false, defending: true,
+                    awayDefenseBallY, dt, suppressDrift: i == awayPressingDefenderIndex);
                 MoveActorTowardTarget(a, GetDefensiveMovementTarget(a.Position, defensiveTarget, homeDefending: false), dt);
                 ClampActor(a);
                 continue;
@@ -2214,6 +2453,8 @@ public class GameState
             else
             {
                 var target = GetAttackingPosition(i, homeAttacking: false);
+                target = ApplyTacticalMovement(a, i, target, homeTeam: false, defending: false, BallPos.Y, dt,
+                    suppressDrift: (_awayPassActive && i == _awayPassTargetIndex) || _awayFastBreakTicks > 0);
                 MoveActorTowardTarget(a, GetOutfieldMovementTarget(a.Position, target), dt,
                     _awayPassActive && i == _awayPassTargetIndex
                         ? 1.5
@@ -2532,6 +2773,7 @@ public class GameState
         double awayFieldBase = ViewSize.Width > 0 ? ViewSize.Width - GoalCenterInset - GoalAreaRadius - 30 : 700;
         SetTeamBasePositions(HomePlayers, homeFieldBase, true);
         SetTeamBasePositions(AwayPlayers, awayFieldBase, false);
+        ResetTacticalMovement();
         EnsureControlledDefenderIndices();
         ClearAllActiveActions();
         _viewInitialized = true;
@@ -3065,6 +3307,182 @@ public class GameState
     /// <summary>Returns true for the away team's wing positions (indices 1 and 6).</summary>
     static bool IsAwayWing(int playerIndex) => playerIndex == 1 || playerIndex == 6;
 
+    /// <summary>
+    /// Adds restrained, asynchronous off-ball repositioning around a field player's formation spot:
+    /// defenders step out / shade on the ball side and tuck in on the help side, attackers make timed
+    /// support runs, reset for run-up, vary width and the pivot slides along 6m. Each actor decides
+    /// on its own randomized interval (with occasional holds) and the offset is smoothed
+    /// frame-rate independently. Frozen during restart pauses and the match intro.
+    /// </summary>
+    Point ApplyTacticalMovement(Actor actor, int playerIndex, Point formationTarget, bool homeTeam, bool defending,
+        double ballY, double dt, bool suppressDrift = false)
+    {
+        int phase = defending ? -1 : 1;
+        if (actor.TacticalPhase != phase)
+        {
+            // New phase: drift back to the spot, then re-decide at a staggered moment.
+            actor.TacticalPhase = phase;
+            actor.TacticalOffsetTarget = Point.Zero;
+            actor.TacticalBallSide = 0;
+            actor.TacticalDecisionSeconds = TacticalMinDecisionSeconds * (0.4 + Random.Shared.NextDouble());
+        }
+
+        bool frozen = _freeThrowCooldownTicks > 0 || _matchIntroActive || dt <= 0;
+        if (!frozen)
+        {
+            if (suppressDrift)
+            {
+                actor.TacticalOffsetTarget = Point.Zero;
+            }
+            else
+            {
+                var currentGoal = new Point(formationTarget.X + actor.TacticalOffset.X, formationTarget.Y + actor.TacticalOffset.Y);
+                bool settled = Distance(actor.Position, currentGoal) <= TacticalSettleDistance;
+                if (!settled)
+                {
+                    actor.TacticalOffsetTarget = Point.Zero;
+                }
+                else
+                {
+                    double toBall = ballY - formationTarget.Y;
+                    int ballSide = Math.Abs(toBall) < TacticalBallSideLaneWidth ? 0 : Math.Sign(toBall);
+                    if (ballSide != actor.TacticalBallSide)
+                    {
+                        // React to the ball switching sides soon, but each player at a slightly different moment.
+                        actor.TacticalBallSide = ballSide;
+                        actor.TacticalDecisionSeconds = Math.Min(actor.TacticalDecisionSeconds,
+                            TacticalBallSideReactionSeconds * (1 + Random.Shared.NextDouble()));
+                    }
+
+                    actor.TacticalDecisionSeconds -= dt;
+                    if (actor.TacticalDecisionSeconds <= 0)
+                    {
+                        if (Random.Shared.NextDouble() >= TacticalHoldChance)
+                        {
+                            var next = defending
+                                ? ChooseDefensiveAdjustment(playerIndex, formationTarget, homeTeam, ballY)
+                                : ChooseAttackingAdjustment(playerIndex, formationTarget, homeTeam, ballY);
+                            if (Distance(next, actor.TacticalOffsetTarget) >= TacticalMinChange)
+                                actor.TacticalOffsetTarget = next;
+                        }
+                        actor.TacticalDecisionSeconds = TacticalMinDecisionSeconds
+                            + Random.Shared.NextDouble() * (TacticalMaxDecisionSeconds - TacticalMinDecisionSeconds);
+                    }
+                }
+            }
+
+            double blend = 1 - Math.Exp(-TacticalOffsetResponse * dt);
+            actor.TacticalOffset = Distance(actor.TacticalOffset, actor.TacticalOffsetTarget) < 0.5
+                ? actor.TacticalOffsetTarget // settle cleanly instead of creeping (avoids micro-jitter)
+                : LerpPoint(actor.TacticalOffset, actor.TacticalOffsetTarget, blend);
+        }
+
+        if (Math.Abs(actor.TacticalOffset.X) < 0.05 && Math.Abs(actor.TacticalOffset.Y) < 0.05)
+            return formationTarget; // no drift: keep the authoritative formation target untouched
+        var result = new Point(formationTarget.X + actor.TacticalOffset.X, formationTarget.Y + actor.TacticalOffset.Y);
+        return KeepTacticalTargetLegal(result);
+    }
+
+    Point ChooseDefensiveAdjustment(int playerIndex, Point spot, bool homeTeam, double ballY)
+    {
+        double outward = homeTeam ? 1 : -1; // away from own goal
+        double toBall = ballY - spot.Y;
+        double laneGap = Math.Abs(toBall);
+        double x, y;
+        if (laneGap < TacticalBallSideLaneWidth)
+        {
+            // Ball side: step out toward the shooter lane and shade toward the ball.
+            double closeness = 1 - laneGap / TacticalBallSideLaneWidth;
+            x = outward * DefenseBallSideStepOut * (0.4 + 0.6 * closeness) * (0.5 + 0.5 * Random.Shared.NextDouble());
+            y = Math.Sign(toBall) * DefenseLateralShade * closeness * (0.3 + 0.7 * Random.Shared.NextDouble());
+        }
+        else
+        {
+            // Help side: tuck toward the middle and drop toward 6m to cover the pivot/cut.
+            x = -outward * DefenseHelpSideTuck * (0.3 + 0.7 * Random.Shared.NextDouble());
+            y = Math.Sign(toBall) * DefenseLateralShade * (0.5 + 0.5 * Random.Shared.NextDouble());
+        }
+        if (playerIndex >= 4)
+            x += outward * (Random.Shared.NextDouble() - 0.4) * DefenseAdvancedDepthVariation;
+        return ClampTacticalOffset(x, y);
+    }
+
+    Point ChooseAttackingAdjustment(int playerIndex, Point spot, bool homeTeam, double ballY)
+    {
+        double forward = homeTeam ? 1 : -1; // toward the opponent goal
+        double centerY = ViewSize.Height > 0 ? ViewSize.Height / 2 : 300;
+        bool isWing = homeTeam ? (playerIndex is 1 or 5) : IsAwayWing(playerIndex);
+        bool isPivot = homeTeam && playerIndex == 6;
+        double toBall = ballY - spot.Y;
+        bool ballSide = Math.Abs(toBall) < TacticalBallSideLaneWidth;
+        double x, y;
+        if (isPivot)
+        {
+            // Pivot slides along 6m toward the ball side to offer a target / seal a defender.
+            y = Math.Clamp(toBall * 0.35, -PivotSlideRange, PivotSlideRange) + (Random.Shared.NextDouble() - 0.5) * 10;
+            x = (Random.Shared.NextDouble() - 0.5) * 8;
+        }
+        else if (isWing)
+        {
+            double sideline = spot.Y < centerY ? -1 : 1;
+            y = (ballSide ? sideline : -sideline) * AttackWidthVariation * (0.3 + 0.7 * Random.Shared.NextDouble());
+            x = -forward * AttackResetDepth * 0.5 * Random.Shared.NextDouble();
+        }
+        else if (ballSide && Random.Shared.NextDouble() < 0.6)
+        {
+            // Back near the ball: timed run into the gap to open a passing lane, without crowding the carrier.
+            x = forward * AttackSupportRunDepth * (0.5 + 0.5 * Random.Shared.NextDouble());
+            double lateral = AttackGapLateral * (0.3 + 0.7 * Random.Shared.NextDouble());
+            y = Math.Sign(toBall) * Math.Min(lateral, Math.Abs(toBall) * 0.4);
+        }
+        else
+        {
+            // Reset for run-up depth with a small lateral adjustment.
+            x = -forward * AttackResetDepth * (0.4 + 0.6 * Random.Shared.NextDouble());
+            y = (Random.Shared.NextDouble() - 0.5) * 20;
+        }
+        return ClampTacticalOffset(x, y);
+    }
+
+    void ResetTacticalMovement()
+    {
+        // New formation/restart: drop any off-ball drift so no previous phase carries over.
+        foreach (var team in new[] { HomePlayers, AwayPlayers })
+            foreach (var a in team)
+            {
+                a.TacticalOffset = Point.Zero;
+                a.TacticalOffsetTarget = Point.Zero;
+                a.TacticalDecisionSeconds = 0;
+                a.TacticalPhase = 0;
+                a.TacticalBallSide = 0;
+            }
+    }
+
+    static Point ClampTacticalOffset(double x, double y)
+    {
+        double length = Math.Sqrt(x * x + y * y);
+        if (length > TacticalMaxOffset)
+        {
+            x *= TacticalMaxOffset / length;
+            y *= TacticalMaxOffset / length;
+        }
+        return new Point(x, y);
+    }
+
+    Point KeepTacticalTargetLegal(Point target)
+    {
+        if (ViewSize.Width <= 0 || ViewSize.Height <= 0) return target;
+        // Stay outside both 6m areas with the same clearance the route planner uses, so
+        // drifted targets never fight the goal-area clamp or the defensive routing.
+        double centerY = ViewSize.Height / 2;
+        target = PushOutsideGoalArea(target, new Point(GoalCenterInset, centerY), DefenseRouteClearance + 2);
+        target = PushOutsideGoalArea(target, new Point(ViewSize.Width - GoalCenterInset, centerY), DefenseRouteClearance + 2);
+        const double PlayerRadius = 14;
+        return new Point(
+            Math.Clamp(target.X, FieldMargin + PlayerRadius, ViewSize.Width - FieldMargin - PlayerRadius),
+            Math.Clamp(target.Y, FieldMargin + PlayerRadius, ViewSize.Height - FieldMargin - PlayerRadius));
+    }
+
     bool TryStartAwayDirectShot(int ownerIndex, Point from, double arcPosX)
     {
         if (Mode == GameMode.TwoPlayerLocal || ViewSize.Height <= 0) return false;
@@ -3259,7 +3677,7 @@ public class GameState
                     bool suspended = false;
                     if (Random.Shared.NextDouble() < SuspensionChance)
                     {
-                        defender.SuspensionTicks = SuspensionDurationTicks;
+                        defender.SuspensionGameSecondsRemaining = SuspensionDurationGameSeconds;
                         EnsureControlledDefenderIndices();
                         suspended = true;
                     }
@@ -3278,7 +3696,7 @@ public class GameState
 
                 if (Random.Shared.NextDouble() < SuspensionChance)
                 {
-                    defender.SuspensionTicks = SuspensionDurationTicks;
+                    defender.SuspensionGameSecondsRemaining = SuspensionDurationGameSeconds;
                     EnsureControlledDefenderIndices();
                     StartFreeThrowRestart(
                         true,
@@ -3335,7 +3753,7 @@ public class GameState
                 bool suspended = false;
                 if (Random.Shared.NextDouble() < SuspensionChance)
                 {
-                    HomePlayers[i].SuspensionTicks = SuspensionDurationTicks;
+                    HomePlayers[i].SuspensionGameSecondsRemaining = SuspensionDurationGameSeconds;
                     if (i == ControlledDefenderIndex)
                         AutoSwitchDefender(carrier.Position);
                     suspended = true;
@@ -3364,7 +3782,7 @@ public class GameState
                 bool suspended = false;
                 if (Random.Shared.NextDouble() < SuspensionChance)
                 {
-                    HomePlayers[i].SuspensionTicks = SuspensionDurationTicks;
+                    HomePlayers[i].SuspensionGameSecondsRemaining = SuspensionDurationGameSeconds;
                     if (i == ControlledDefenderIndex)
                         AutoSwitchDefender(carrier.Position);
                     suspended = true;
@@ -3576,6 +3994,7 @@ public class GameState
         double awayFieldBase = ViewSize.Width > 0 ? ViewSize.Width - GoalCenterInset - GoalAreaRadius - 30 : 700;
         SetTeamBasePositions(HomePlayers, homeFieldBase, true);
         SetTeamBasePositions(AwayPlayers, awayFieldBase, false);
+        ResetTacticalMovement();
 
         // Place players at their base positions
         foreach (var team in new[] { HomePlayers, AwayPlayers })
@@ -3612,6 +4031,9 @@ public class GameState
         MatchClockSeconds = 0;
         IsHalfTime = false;
         IsMatchOver = false;
+        IsPaused = false;
+        _halfTimeCountdown = 0;
+        ShowKeyboardHelp = false;
         _goalCelebrationTicks = 0;
         _homeFastBreakTicks = 0;
         _awayFastBreakTicks = 0;
@@ -3625,13 +4047,14 @@ public class GameState
         double awayFieldBase = ViewSize.Width > 0 ? ViewSize.Width - GoalCenterInset - GoalAreaRadius - 30 : 700;
         SetTeamBasePositions(HomePlayers, homeFieldBase, true);
         SetTeamBasePositions(AwayPlayers, awayFieldBase, false);
+        ResetTacticalMovement();
         foreach (var team in new[] { HomePlayers, AwayPlayers })
             foreach (var a in team)
             {
                 a.Position = new Point(a.BaseX, a.BaseY);
                 if (!a.IsGoalkeeper)
                     a.Velocity = Point.Zero;
-                a.SuspensionTicks = 0;
+                a.SuspensionGameSecondsRemaining = 0;
             }
 
         int homeThrowOffCarrierIndex = GetThrowOffCarrierIndex(HomePlayers);
@@ -4204,7 +4627,37 @@ public class GameDrawable : IDrawable
         Color.FromArgb("#EFC39E"), Color.FromArgb("#B87D55"),
         Color.FromArgb("#DCA479"), Color.FromArgb("#82563F")
     ];
-    static readonly string[] JerseyNumbers = ["MV", "1", "2", "3", "4", "5", "6"];
+    static readonly string[] JerseyNumbers = ["", "1", "2", "3", "4", "5", "6"];
+
+    readonly Dictionary<(string Text, float MaxSize), (string Display, float Width)> _textMeasurements = new();
+
+    // Measurements are reused across frames; widths can vary with camera/viewport size.
+    void DrawFittedText(ICanvas canvas, string text, RectF bounds, float maxSize,
+        G.HorizontalAlignment alignment = G.HorizontalAlignment.Center, bool fixedDirection = false)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0 || text.Length == 0) return;
+        var key = (text, fixedDirection ? -maxSize : maxSize);
+        if (!_textMeasurements.TryGetValue(key, out var measurement))
+        {
+            string display = fixedDirection ? L.LeftToRightRun(text) : L.CanvasParagraph(text);
+            measurement = (display, canvas.GetStringSize(display, G.Font.Default, maxSize).Width);
+            if (_textMeasurements.Count >= 512) _textMeasurements.Clear();
+            _textMeasurements[key] = measurement;
+        }
+        float size = Math.Min(maxSize, bounds.Height * 0.78f);
+        if (measurement.Width > 0) size = Math.Min(size, maxSize * (bounds.Width - 2) / measurement.Width);
+        if (size <= 0) return;
+        canvas.FontSize = size;
+        canvas.DrawString(measurement.Display, bounds, alignment, G.VerticalAlignment.Center);
+    }
+
+    string ClockText()
+    {
+        int elapsed = (int)((_state.CurrentHalf - 1) * GameState.HalfDurationSeconds + _state.MatchClockSeconds);
+        return L.LeftToRightRun(L.Format("Clock", elapsed / 60, elapsed % 60));
+    }
+
+    string HalfText() => L.Text(_state.CurrentHalf == 1 ? "FirstHalf" : "SecondHalf");
     static readonly float[] FreeThrowDash = [10, 6];
     static readonly Color TorsoHighlight = Colors.White.WithAlpha(0.2f);
     static readonly Color GoalkeeperTorsoHighlight = Colors.White.WithAlpha(0.16f);
@@ -4746,11 +5199,9 @@ public class GameDrawable : IDrawable
             float sx = (float)pos.X;
             float sy = (float)pos.Y;
             canvas.FillColor = jerseyColor.WithAlpha(0.3f);
-            canvas.FillRoundedRectangle(sx - 6, sy - 4, 12, 8, 3);
-            canvas.FontColor = Colors.Red.WithAlpha(0.7f);
-            canvas.FontSize = 7;
-            canvas.DrawString("UT", sx - 5, sy - 8, 10, 10,
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+            canvas.FillRoundedRectangle(sx - 12, sy - 6, 24, 12, 3);
+            canvas.FontColor = CourtWhite;
+            DrawFittedText(canvas, L.Text("Suspended"), new RectF(sx - 12, sy - 6, 24, 12), 8);
             return;
         }
 
@@ -4908,19 +5359,20 @@ public class GameDrawable : IDrawable
         float numberFontSize = Math.Min(12, Math.Max(8, 4 / _camera.Scale));
         float numberHeight = Math.Max(10, numberFontSize + 2);
         canvas.FontSize = numberFontSize;
-        canvas.DrawString(JerseyNumbers[number], x - 5, y + 4 - numberHeight / 2, 10, numberHeight,
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        if (number == 0)
+            DrawFittedText(canvas, L.Text("PositionGK"), new RectF(x - 9, y + 4 - numberHeight / 2, 18, numberHeight), numberFontSize);
+        else
+            canvas.DrawString(JerseyNumbers[number], x - 5, y + 4 - numberHeight / 2, 10, numberHeight,
+                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
 
         // Position label below player
-        string posLabel = GetPositionLabel(number, isGoalkeeper);
         if (isActive || isDefender || isGoalkeeper)
         {
+            string posLabel = GetPositionLabel(number, isGoalkeeper);
             canvas.FillColor = ArenaBackground.WithAlpha(0.72f);
-            canvas.FillRoundedRectangle(x - 9, y + bodyH / 2 + 10, 18, 10, 3);
+            canvas.FillRoundedRectangle(x - 13, y + bodyH / 2 + 10, 26, 12, 3);
             canvas.FontColor = CourtWhite;
-            canvas.FontSize = 7;
-            canvas.DrawString(posLabel, x - 9, y + bodyH / 2 + 10, 18, 10,
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+            DrawFittedText(canvas, posLabel, new RectF(x - 13, y + bodyH / 2 + 10, 26, 12), 8);
         }
 
         // Selection ring — pulsing for active player
@@ -4977,17 +5429,16 @@ public class GameDrawable : IDrawable
 
     static string GetPositionLabel(int number, bool isGoalkeeper)
     {
-        if (isGoalkeeper) return "MV";
-        return number switch
+        if (isGoalkeeper) return L.Text("PositionGK");
+        return number is >= 1 and <= 6 ? L.Text(number switch
         {
-            1 => "VY", // Vänster ytter (Left wing)
-            2 => "VB", // Vänster back (Left back)
-            3 => "MB", // Mittback
-            4 => "HB", // Höger back (Right back)
-            5 => "HY", // Höger ytter (Right wing)
-            6 => "PV", // Pivot
-            _ => ""
-        };
+            1 => "PositionLW",
+            2 => "PositionLB",
+            3 => "PositionCB",
+            4 => "PositionRB",
+            5 => "PositionRW",
+            _ => "PositionPivot"
+        }) : "";
     }
 
     void DrawBall(ICanvas canvas)
@@ -5071,11 +5522,14 @@ public class GameDrawable : IDrawable
         canvas.DrawCircle(tx, ty + 2, 16);
     }
 
+    const float ScoreboardTop = 6;
+    const float ScoreboardHeight = 56;
+
     void DrawScore(ICanvas canvas, RectF dirtyRect)
     {
-        float pillW = Math.Min(292, dirtyRect.Width - 24), pillH = 52;
+        float pillW = Math.Min(292, dirtyRect.Width - 24), pillH = ScoreboardHeight;
         float pillX = dirtyRect.Center.X - pillW / 2;
-        float pillY = 6;
+        float pillY = ScoreboardTop;
 
         // Soft drop shadow so the pill lifts off the busy court background
         canvas.FillColor = Color.FromArgb("#33000000");
@@ -5094,54 +5548,47 @@ public class GameDrawable : IDrawable
         canvas.StrokeSize = 1;
         canvas.DrawRoundedRectangle(pillX, pillY, pillW, pillH, 20);
 
-        // Team color dots
-        float dotY = pillY + 12;
+        // Team colour tabs on each end so the sides read at a glance, even for dark kits
+        float tabY = pillY + 9, tabH = pillH - 18;
         canvas.FillColor = HomeColor;
-        canvas.FillCircle(pillX + 18, dotY, 5);
-        canvas.StrokeColor = Colors.White.WithAlpha(0.5f);
+        canvas.FillRoundedRectangle(pillX + 9, tabY, 5, tabH, 2.5f);
+        canvas.StrokeColor = Colors.White.WithAlpha(0.55f);
         canvas.StrokeSize = 1;
-        canvas.DrawCircle(pillX + 18, dotY, 5);
+        canvas.DrawRoundedRectangle(pillX + 9, tabY, 5, tabH, 2.5f);
 
         canvas.FillColor = AwayColor;
-        canvas.FillCircle(pillX + pillW - 18, dotY, 5);
-        canvas.StrokeColor = Colors.White.WithAlpha(0.5f);
-        canvas.DrawCircle(pillX + pillW - 18, dotY, 5);
+        canvas.FillRoundedRectangle(pillX + pillW - 14, tabY, 5, tabH, 2.5f);
+        canvas.StrokeColor = Colors.White.WithAlpha(0.55f);
+        canvas.DrawRoundedRectangle(pillX + pillW - 14, tabY, 5, tabH, 2.5f);
 
-        // Team labels next to dots
+        // Team names
         canvas.FontColor = CourtWhite;
-        canvas.FontSize = 10;
-        canvas.DrawString("HEM",
-            new RectF(pillX + 26, pillY + 5, 35, 14),
-            G.HorizontalAlignment.Left, G.VerticalAlignment.Center);
+        float teamW = Math.Max(0, (pillW - 84) / 2 - 24);
+        DrawFittedText(canvas, L.Text("Home"), new RectF(pillX + 18, pillY + 6, teamW, 20), 11);
+        DrawFittedText(canvas, L.Text("Away"), new RectF(pillX + pillW - teamW - 18, pillY + 6, teamW, 20), 11);
 
-        canvas.FontColor = CourtWhite;
-        canvas.DrawString("BORTA",
-            new RectF(pillX + pillW - 70, pillY + 5, 44, 14),
-            G.HorizontalAlignment.Right, G.VerticalAlignment.Center);
-
-        // Score numbers (larger and bolder)
+        // Score in its own recessed plate so it is the first thing the eye lands on
+        float plateW = 84, plateH = 28;
+        float plateX = pillX + (pillW - plateW) / 2;
+        canvas.FillColor = Color.FromArgb("#55000000");
+        canvas.FillRoundedRectangle(plateX, pillY + 4, plateW, plateH, 10);
         canvas.FontColor = AranasWhite;
-        canvas.FontSize = 23;
-        canvas.DrawString($"{_state.ScoreHome} - {_state.ScoreAway}",
-            new RectF(pillX, pillY + 2, pillW, 25),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, L.Format("Score", _state.ScoreHome, _state.ScoreAway),
+            new RectF(plateX, pillY + 4, plateW, plateH), 24, fixedDirection: true);
 
-        string clockText = $"{_state.GetMatchClockDisplay()}  {_state.GetHalfDisplay()}  •  {_state.GetDifficultyLabel()}";
+        string clockText = L.Format("ScoreboardDetails", ClockText(), HalfText(), L.DifficultyName(_state.Difficulty));
         float clockChipW = pillW - 78;
         float clockChipX = pillX + (pillW - clockChipW) / 2;
-        float clockChipY = pillY + 30;
+        float clockChipY = pillY + 34;
         canvas.FillColor = Color.FromArgb("#42000000");
-        canvas.FillRoundedRectangle(clockChipX, clockChipY, clockChipW, 15, 8);
+        canvas.FillRoundedRectangle(clockChipX, clockChipY, clockChipW, 18, 9);
         canvas.StrokeColor = Color.FromArgb("#22FFFFFF");
         canvas.StrokeSize = 1;
-        canvas.DrawRoundedRectangle(clockChipX, clockChipY, clockChipW, 15, 8);
+        canvas.DrawRoundedRectangle(clockChipX, clockChipY, clockChipW, 18, 9);
 
         // Match clock and difficulty below score
-        canvas.FontSize = 9;
         canvas.FontColor = Color.FromArgb("#E6FFFFFF");
-        canvas.DrawString(clockText,
-            new RectF(clockChipX, clockChipY - 1, clockChipW, 16),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, clockText, new RectF(clockChipX, clockChipY, clockChipW, 18), 11);
 
         // Fast break lightning bolt indicator
         if (_state.IsHomeFastBreak)
@@ -5149,7 +5596,7 @@ public class GameDrawable : IDrawable
             canvas.FontColor = Colors.Cyan;
             canvas.FontSize = 12;
             canvas.DrawString("⚡",
-                new RectF(pillX + 26, pillY + 14, 16, 14),
+                new RectF(pillX + 20, pillY + 26, 16, 14),
                 G.HorizontalAlignment.Left, G.VerticalAlignment.Center);
         }
         if (_state.IsAwayFastBreak)
@@ -5157,7 +5604,7 @@ public class GameDrawable : IDrawable
             canvas.FontColor = Colors.Cyan;
             canvas.FontSize = 12;
             canvas.DrawString("⚡",
-                new RectF(pillX + pillW - 42, pillY + 14, 16, 14),
+                new RectF(pillX + pillW - 36, pillY + 26, 16, 14),
                 G.HorizontalAlignment.Right, G.VerticalAlignment.Center);
         }
     }
@@ -5195,26 +5642,18 @@ public class GameDrawable : IDrawable
 
         // Large celebration text with shadow and glow
         float textY = dirtyRect.Height * 0.35f;
+        string celebration = L.Text(_state.GoalCelebrationText == "MÅL! 🎉" ? "CelebrateHomeGoal" : "CelebrateAwayGoal");
         // Glow behind text
         canvas.FontColor = Colors.Gold.WithAlpha(0.3f);
-        canvas.FontSize = 42;
-        canvas.DrawString(_state.GoalCelebrationText,
-            new RectF(0, textY - 1, dirtyRect.Width, 54),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, celebration, new RectF(8, textY - 1, dirtyRect.Width - 16, 54), 42);
 
         // Shadow
         canvas.FontColor = Color.FromArgb("#88000000");
-        canvas.FontSize = 38;
-        canvas.DrawString(_state.GoalCelebrationText,
-            new RectF(2, textY + 2, dirtyRect.Width, 50),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, celebration, new RectF(10, textY + 2, dirtyRect.Width - 16, 50), 38);
 
         // Main text
         canvas.FontColor = Colors.Gold;
-        canvas.FontSize = 38;
-        canvas.DrawString(_state.GoalCelebrationText,
-            new RectF(0, textY, dirtyRect.Width, 50),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, celebration, new RectF(8, textY, dirtyRect.Width - 16, 50), 38);
 
         // Restore canvas state (undo translation)
         canvas.RestoreState();
@@ -5254,9 +5693,7 @@ public class GameDrawable : IDrawable
             canvas.FillColor = ArenaBackground.WithAlpha(alpha * 0.9f);
             canvas.FillRoundedRectangle(x, 106, w, 36, 12);
             canvas.FontColor = CourtWhite.WithAlpha(alpha);
-            canvas.FontSize = 16;
-            canvas.DrawString("DAGS FÖR AVKAST", new RectF(x, 106, w, 36),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+            DrawFittedText(canvas, L.Text("ReadyForThrowOff"), new RectF(x + 6, 106, w - 12, 36), 16);
         }
     }
 
@@ -5277,208 +5714,115 @@ public class GameDrawable : IDrawable
         }
     }
 
+    RectF DrawOverlayCard(ICanvas canvas, RectF dirtyRect, bool hasActions, float preferredHeight, Color accent)
+    {
+        float cardW = Math.Min(dirtyRect.Width - 24, 560);
+        float cardX = dirtyRect.Center.X - cardW / 2;
+        float availableHeight = Math.Max(1, dirtyRect.Height - (hasActions ? 96 : 32));
+        float cardH = Math.Min(preferredHeight, availableHeight);
+        float cardY = 16 + (availableHeight - cardH) / 2;
+
+        canvas.FillColor = Color.FromArgb("#55000000");
+        canvas.FillRoundedRectangle(cardX, cardY + 6, cardW, cardH, 24);
+        canvas.FillColor = Color.FromArgb("#F2142338");
+        canvas.FillRoundedRectangle(cardX, cardY, cardW, cardH, 24);
+        canvas.StrokeColor = Color.FromArgb("#4B6682");
+        canvas.StrokeSize = 1.5f;
+        canvas.DrawRoundedRectangle(cardX, cardY, cardW, cardH, 24);
+
+        canvas.FillColor = accent;
+        canvas.FillRoundedRectangle(cardX + cardW / 2 - 36, cardY + 8, 72, 4, 2);
+        return new RectF(cardX, cardY, cardW, cardH);
+    }
+
+    void DrawOverlayScore(ICanvas canvas, RectF card, float top, float fontSize)
+    {
+        canvas.FontColor = CourtWhite;
+        float halfWidth = (card.Width - 32) / 2;
+        DrawFittedText(canvas, L.Text("Home"), new RectF(card.X + 16, top, halfWidth, 18), 11);
+        DrawFittedText(canvas, L.Text("Away"), new RectF(card.Center.X, top, halfWidth, 18), 11);
+        canvas.FillColor = HomeColor;
+        canvas.FillRoundedRectangle(card.Center.X - card.Width * 0.25f - 18, top + 20, 36, 3, 1.5f);
+        canvas.FillColor = AwayColor;
+        canvas.FillRoundedRectangle(card.Center.X + card.Width * 0.25f - 18, top + 20, 36, 3, 1.5f);
+        canvas.FontColor = AranasWhite;
+        DrawFittedText(canvas, L.Format("Score", _state.ScoreHome, _state.ScoreAway),
+            new RectF(card.X + 12, top + 26, card.Width - 24, fontSize + 10), fontSize, fixedDirection: true);
+    }
+
     void DrawMatchOverlay(ICanvas canvas, RectF dirtyRect)
     {
+        if (_state.IsPaused || (!_state.IsHalfTime && !_state.IsMatchOver)) return;
+        canvas.FillColor = OverlayBg;
+        canvas.FillRectangle(dirtyRect);
+
         if (_state.IsHalfTime)
         {
-            // Half-time overlay
-            canvas.FillColor = OverlayBg;
-            canvas.FillRectangle(dirtyRect);
-
-            // Decorative line
-            canvas.StrokeColor = Colors.Gold.WithAlpha(0.3f);
-            canvas.StrokeSize = 1;
-            canvas.DrawLine(dirtyRect.Width * 0.2f, dirtyRect.Height * 0.22f, dirtyRect.Width * 0.8f, dirtyRect.Height * 0.22f);
-
+            var card = DrawOverlayCard(canvas, dirtyRect, false, 280, Colors.Gold);
             canvas.FontColor = Colors.Gold;
-            canvas.FontSize = 32;
-            canvas.DrawString("HALVTID",
-                new RectF(0, dirtyRect.Height * 0.28f, dirtyRect.Width, 40),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // Team color dots + labels
-            float htScoreY = dirtyRect.Height * 0.42f;
-            canvas.FillColor = HomeColor;
-            canvas.FillCircle(dirtyRect.Width * 0.3f, htScoreY, 6);
-            canvas.FillColor = AwayColor;
-            canvas.FillCircle(dirtyRect.Width * 0.7f, htScoreY, 6);
-
-            canvas.FontColor = HomeColor;
-            canvas.FontSize = 12;
-            canvas.DrawString("HEM",
-                new RectF(dirtyRect.Width * 0.22f, htScoreY - 18, dirtyRect.Width * 0.16f, 14),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-            canvas.FontColor = AwayColor;
-            canvas.DrawString("BOR",
-                new RectF(dirtyRect.Width * 0.62f, htScoreY - 18, dirtyRect.Width * 0.16f, 14),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            canvas.FontColor = AranasWhite;
-            canvas.FontSize = 36;
-            canvas.DrawString($"{_state.ScoreHome} - {_state.ScoreAway}",
-                new RectF(0, htScoreY + 8, dirtyRect.Width, 44),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // Quick half-time stats
-            float htStatsY = dirtyRect.Height * 0.62f;
-            canvas.FontColor = Color.FromArgb("#88FFFFFF");
-            canvas.FontSize = 10;
-            canvas.DrawString($"Skott: {_state.ShotsHome} - {_state.ShotsAway}  •  Räddningar: {_state.SavesAway} - {_state.SavesHome}",
-                new RectF(0, htStatsY, dirtyRect.Width, 16),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // Decorative line
-            canvas.StrokeColor = Colors.Gold.WithAlpha(0.3f);
-            canvas.StrokeSize = 1;
-            canvas.DrawLine(dirtyRect.Width * 0.2f, dirtyRect.Height * 0.72f, dirtyRect.Width * 0.8f, dirtyRect.Height * 0.72f);
-
-            canvas.FontSize = 14;
-            canvas.FontColor = Color.FromArgb("#AAFFFFFF");
-            canvas.DrawString("Andra halvlek börjar snart...",
-                new RectF(0, dirtyRect.Height * 0.78f, dirtyRect.Width, 24),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+            DrawFittedText(canvas, L.Text("HalfTime"), new RectF(card.X + 12, card.Y + 24, card.Width - 24, 36), 28);
+            DrawOverlayScore(canvas, card, card.Y + 76, 40);
+            canvas.FontColor = Color.FromArgb("#C5D6E8");
+            DrawFittedText(canvas, L.Format("ShotsScore", _state.ShotsHome, _state.ShotsAway),
+                new RectF(card.X + 12, card.Y + 166, card.Width - 24, 18), 12);
+            DrawFittedText(canvas, L.Text("HalfTimeNext"),
+                new RectF(card.X + 12, card.Y + 204, card.Width - 24, 24), 14);
+            return;
         }
 
-        if (_state.IsMatchOver)
-        {
-            // Full-time overlay
-            canvas.FillColor = OverlayBg;
-            canvas.FillRectangle(dirtyRect);
+        var resultCard = DrawOverlayCard(canvas, dirtyRect, true, 320, Color.FromArgb("#E9C46A"));
+        bool compact = resultCard.Height < 270;
+        float top = resultCard.Y + (compact ? 14 : 22);
+        canvas.FontColor = Color.FromArgb("#E9C46A");
+        DrawFittedText(canvas, L.Text("FullTime"), new RectF(resultCard.X + 12, top, resultCard.Width - 24, 16), 11);
+        string result = _state.ScoreHome == _state.ScoreAway ? "Draw"
+            : _state.Mode == GameMode.TwoPlayerLocal
+                ? (_state.ScoreHome > _state.ScoreAway ? "HomeWins" : "AwayWins")
+                : (_state.ScoreHome > _state.ScoreAway ? "Win" : "Loss");
+        canvas.FontColor = AranasWhite;
+        DrawFittedText(canvas, L.Text(result),
+            new RectF(resultCard.X + 12, top + 22, resultCard.Width - 24, 34), compact ? 22 : 28);
+        DrawOverlayScore(canvas, resultCard, top + 62, compact ? 36 : 44);
 
-            canvas.FontColor = Colors.Gold;
-            canvas.FontSize = 32;
-            canvas.DrawString("SLUTSIGNAL",
-                new RectF(0, dirtyRect.Height * 0.12f, dirtyRect.Width, 40),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // Result
-            string result = _state.ScoreHome > _state.ScoreAway ? "SEGER!" :
-                            _state.ScoreHome < _state.ScoreAway ? "FÖRLUST" : "OAVGJORT";
-            canvas.FontColor = _state.ScoreHome >= _state.ScoreAway ? Colors.Gold : Colors.White;
-            canvas.FontSize = 28;
-            canvas.DrawString(result,
-                new RectF(0, dirtyRect.Height * 0.22f, dirtyRect.Width, 36),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // Final score large
-            canvas.FontColor = AranasWhite;
-            canvas.FontSize = 48;
-            canvas.DrawString($"{_state.ScoreHome} - {_state.ScoreAway}",
-                new RectF(0, dirtyRect.Height * 0.33f, dirtyRect.Width, 56),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // Team labels
-            canvas.FontSize = 16;
-            canvas.FontColor = HomeColor;
-            canvas.DrawString("Hemma",
-                new RectF(0, dirtyRect.Height * 0.44f, dirtyRect.Width / 2, 24),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-            canvas.FontColor = AwayColor;
-            canvas.DrawString("Borta",
-                new RectF(dirtyRect.Width / 2, dirtyRect.Height * 0.44f, dirtyRect.Width / 2, 24),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // ── Match statistics table ──
-            float statsY = dirtyRect.Height * 0.52f;
-            float statsH = 18;
-            float leftColX = dirtyRect.Width * 0.2f;
-            float centerColX = dirtyRect.Width * 0.35f;
-            float rightColX = dirtyRect.Width * 0.65f;
-            float colW = dirtyRect.Width * 0.15f;
-            float labelW = dirtyRect.Width * 0.3f;
-
-            // Header
-            canvas.FontSize = 11;
-            canvas.FontColor = Colors.Gold;
-            canvas.DrawString("STATISTIK",
-                new RectF(0, statsY - statsH, dirtyRect.Width, statsH),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-            // Stats rows
-            DrawStatRow(canvas, leftColX, centerColX, rightColX, colW, labelW, ref statsY, statsH,
-                "Skott", _state.ShotsHome, _state.ShotsAway, HomeColor, AwayColor);
-            DrawStatRow(canvas, leftColX, centerColX, rightColX, colW, labelW, ref statsY, statsH,
-                "Räddningar", _state.SavesAway, _state.SavesHome, HomeColor, AwayColor); // opponent GK saves
-            DrawStatRow(canvas, leftColX, centerColX, rightColX, colW, labelW, ref statsY, statsH,
-                "Passningar", _state.PassesHome, _state.PassesAway, HomeColor, AwayColor);
-
-            // Restart hint
-            canvas.FontSize = 14;
-            canvas.FontColor = Color.FromArgb("#AAFFFFFF");
-            canvas.DrawString("Tryck för ny match",
-                new RectF(0, dirtyRect.Height * 0.82f, dirtyRect.Width, 24),
-                G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-        }
+        float statsY = top + (compact ? 150 : 174);
+        float columnWidth = resultCard.Width * 0.22f;
+        float labelWidth = resultCard.Width * 0.44f;
+        float leftX = resultCard.X + resultCard.Width * 0.06f;
+        float centerX = resultCard.X + resultCard.Width * 0.28f;
+        float rightX = resultCard.X + resultCard.Width * 0.72f;
+        float rowHeight = compact ? 18 : 22;
+        DrawStatRow(canvas, leftX, centerX, rightX, columnWidth, labelWidth, ref statsY, rowHeight,
+            L.Text("Shots"), _state.ShotsHome, _state.ShotsAway, HomeColor, AwayColor);
+        DrawStatRow(canvas, leftX, centerX, rightX, columnWidth, labelWidth, ref statsY, rowHeight,
+            L.Text("Saves"), _state.SavesHome, _state.SavesAway, HomeColor, AwayColor);
+        DrawStatRow(canvas, leftX, centerX, rightX, columnWidth, labelWidth, ref statsY, rowHeight,
+            L.Text("Passes"), _state.PassesHome, _state.PassesAway, HomeColor, AwayColor);
     }
 
     void DrawPauseOverlay(ICanvas canvas, RectF dirtyRect)
     {
         if (!_state.IsPaused) return;
 
-        // Semi-transparent overlay
         canvas.FillColor = OverlayBg;
         canvas.FillRectangle(dirtyRect);
-
-        // Decorative top/bottom lines
-        canvas.StrokeColor = Colors.Gold.WithAlpha(0.3f);
-        canvas.StrokeSize = 1;
-        canvas.DrawLine(dirtyRect.Width * 0.2f, dirtyRect.Height * 0.25f, dirtyRect.Width * 0.8f, dirtyRect.Height * 0.25f);
-        canvas.DrawLine(dirtyRect.Width * 0.2f, dirtyRect.Height * 0.75f, dirtyRect.Width * 0.8f, dirtyRect.Height * 0.75f);
-
-        // Pause icon (two vertical bars) with shadow
-        float cx = dirtyRect.Width / 2;
-        float cy = dirtyRect.Height * 0.32f;
-        float barW = 14, barH = 50, gap = 10;
-
-        canvas.FillColor = Color.FromArgb("#44000000");
-        canvas.FillRoundedRectangle(cx - gap - barW + 2, cy - barH / 2 + 2, barW, barH, 4);
-        canvas.FillRoundedRectangle(cx + gap + 2, cy - barH / 2 + 2, barW, barH, 4);
-
-        canvas.FillColor = Colors.White;
-        canvas.FillRoundedRectangle(cx - gap - barW, cy - barH / 2, barW, barH, 4);
-        canvas.FillRoundedRectangle(cx + gap, cy - barH / 2, barW, barH, 4);
-
-        // "PAUS" text
-        canvas.FontColor = Colors.Gold;
-        canvas.FontSize = 32;
-        canvas.DrawString("PAUS",
-            new RectF(0, dirtyRect.Height * 0.48f, dirtyRect.Width, 40),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-        // Current score with team colors
-        float scoreY = dirtyRect.Height * 0.58f;
-        canvas.FontColor = HomeColor;
-        canvas.FontSize = 14;
-        canvas.DrawString("HEM",
-            new RectF(dirtyRect.Width * 0.25f, scoreY - 16, dirtyRect.Width * 0.2f, 18),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-        canvas.FontColor = AwayColor;
-        canvas.DrawString("BOR",
-            new RectF(dirtyRect.Width * 0.55f, scoreY - 16, dirtyRect.Width * 0.2f, 18),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
+        var card = DrawOverlayCard(canvas, dirtyRect, true, 292, Color.FromArgb("#83C5FF"));
+        bool compact = card.Height < 250;
+        float titleTop = card.Y + (compact ? 20 : 62);
+        if (!compact)
+        {
+            canvas.FillColor = Color.FromArgb("#83C5FF");
+            canvas.FillRoundedRectangle(card.Center.X - 12, card.Y + 26, 8, 24, 3);
+            canvas.FillRoundedRectangle(card.Center.X + 4, card.Y + 26, 8, 24, 3);
+        }
         canvas.FontColor = AranasWhite;
-        canvas.FontSize = 28;
-        canvas.DrawString($"{_state.ScoreHome} - {_state.ScoreAway}",
-            new RectF(0, scoreY, dirtyRect.Width, 36),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-        // Match clock
-        canvas.FontSize = 12;
-        canvas.FontColor = Color.FromArgb("#88FFFFFF");
-        canvas.DrawString($"{_state.GetMatchClockDisplay()}  {_state.GetHalfDisplay()}",
-            new RectF(0, scoreY + 32, dirtyRect.Width, 18),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
-
-        // Resume hint
-        canvas.FontSize = 14;
-        canvas.FontColor = Color.FromArgb("#AAFFFFFF");
-        canvas.DrawString("Tryck för att fortsätta",
-            new RectF(0, dirtyRect.Height * 0.78f, dirtyRect.Width, 24),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, L.Text("Pause"), new RectF(card.X + 12, titleTop, card.Width - 24, 36), 28);
+        DrawOverlayScore(canvas, card, titleTop + 50, 36);
+        canvas.FontColor = Color.FromArgb("#C5D6E8");
+        DrawFittedText(canvas, L.Format("PauseDetails", ClockText(), HalfText()),
+            new RectF(card.X + 12, titleTop + 136, card.Width - 24, 18), 12);
     }
 
-    static void DrawStatRow(ICanvas canvas, float leftX, float centerX, float rightX, float colW, float labelW,
+    void DrawStatRow(ICanvas canvas, float leftX, float centerX, float rightX, float colW, float labelW,
         ref float y, float h, string label, int homeVal, int awayVal, Color homeColor, Color awayColor)
     {
         canvas.FontSize = 12;
@@ -5491,11 +5835,10 @@ public class GameDrawable : IDrawable
 
         // Label
         canvas.FontColor = Color.FromArgb("#AAFFFFFF");
-        canvas.DrawString(label,
-            new RectF(centerX, y, labelW, h),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, label, new RectF(centerX, y, labelW, h), 12);
 
         // Away value
+        canvas.FontSize = 12;
         canvas.FontColor = Color.FromArgb("#DDFFFFFF");
         canvas.DrawString(awayVal.ToString(),
             new RectF(rightX, y, colW, h),
@@ -5690,28 +6033,31 @@ public class GameDrawable : IDrawable
         int awaySus = _state.AwaySuspensionCount;
         if (homeSus == 0 && awaySus == 0) return;
 
-        float indicatorY = 50;
-        float pillW = 160, pillH = 16;
+        float indicatorY = ScoreboardTop + ScoreboardHeight + 4;
+        float pillW = Math.Min(248, dirtyRect.Width - 24), pillH = 18;
+        if (pillW <= 24) return;
         float pillX = dirtyRect.Center.X - pillW / 2;
 
-        canvas.FillColor = Color.FromArgb("#88000000");
-        canvas.FillRoundedRectangle(pillX, indicatorY, pillW, pillH, 8);
-
-        canvas.FontSize = 9;
+        float halfW = (pillW - 8) / 2;
         if (homeSus > 0)
-        {
-            canvas.FontColor = HomeColor;
-            canvas.DrawString($"HEM -{homeSus}",
-                new RectF(pillX + 4, indicatorY, pillW / 2 - 4, pillH),
-                G.HorizontalAlignment.Left, G.VerticalAlignment.Center);
-        }
+            DrawSuspensionPill(canvas, new RectF(pillX, indicatorY, halfW, pillH), HomeColor,
+                L.Format("HomeSuspensions", homeSus));
         if (awaySus > 0)
-        {
-            canvas.FontColor = AwayColor;
-            canvas.DrawString($"BOR -{awaySus}",
-                new RectF(pillX + pillW / 2, indicatorY, pillW / 2 - 4, pillH),
-                G.HorizontalAlignment.Right, G.VerticalAlignment.Center);
-        }
+            DrawSuspensionPill(canvas, new RectF(pillX + halfW + 8, indicatorY, halfW, pillH), AwayColor,
+                L.Format("AwaySuspensions", awaySus));
+    }
+
+    void DrawSuspensionPill(ICanvas canvas, RectF bounds, Color teamColor, string text)
+    {
+        canvas.FillColor = ScoreboardBg;
+        canvas.FillRoundedRectangle(bounds, 8);
+        canvas.FillColor = teamColor;
+        canvas.FillRoundedRectangle(bounds.X + 6, bounds.Y + 4, 4, bounds.Height - 8, 2);
+        canvas.StrokeColor = Colors.White.WithAlpha(0.55f);
+        canvas.StrokeSize = 1;
+        canvas.DrawRoundedRectangle(bounds.X + 6, bounds.Y + 4, 4, bounds.Height - 8, 2);
+        canvas.FontColor = CourtWhite;
+        DrawFittedText(canvas, text, new RectF(bounds.X + 12, bounds.Y, bounds.Width - 16, bounds.Height), 11);
     }
 
     void DrawPenaltySpotIndicator(ICanvas canvas, RectF dirtyRect)
@@ -5753,7 +6099,9 @@ public class GameDrawable : IDrawable
         canvas.FillColor = Color.FromArgb("#CC1A1A2E");
         canvas.FillRectangle(dirtyRect);
 
-        float panelW = 320, panelH = 340;
+        float panelW = Math.Min(410, dirtyRect.Width - 20);
+        float panelH = Math.Min(340, dirtyRect.Height - 12);
+        if (panelW < 64 || panelH < 80) return;
         float px = dirtyRect.Center.X - panelW / 2;
         float py = dirtyRect.Center.Y - panelH / 2;
 
@@ -5768,85 +6116,66 @@ public class GameDrawable : IDrawable
 
         // Title
         canvas.FontColor = Colors.Gold;
-        canvas.FontSize = 20;
-        canvas.DrawString("TANGENTBORD",
-            new RectF(px, py + 12, panelW, 28),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, L.Text("Keyboard"), new RectF(px + 12, py + 10, panelW - 24, 28), 20);
 
         float lineY = py + 48;
-        float lineH = 22;
-        float keyX = px + 20;
-        float descX = px + 110;
-        float keyW = 80;
-        float descW = panelW - 120;
+        float lineH = Math.Min(22, (panelH - 100) / 11);
+        if (lineH <= 0) return;
+        float keyW = panelW * 0.26f;
+        float descW = panelW - keyW - 46;
+        float keyX = L.IsRightToLeft ? px + panelW - keyW - 18 : px + 18;
+        float descX = L.IsRightToLeft ? px + 18 : px + 28 + keyW;
+        var align = L.IsRightToLeft ? G.HorizontalAlignment.Right : G.HorizontalAlignment.Left;
 
         // Section: Alla lägen
         canvas.FontColor = Colors.CornflowerBlue;
-        canvas.FontSize = 12;
-        canvas.DrawString("Alla lägen",
-            new RectF(keyX, lineY, panelW - 40, lineH),
-            G.HorizontalAlignment.Left, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, L.Text("HelpAllModes"), new RectF(px + 18, lineY, panelW - 36, lineH), 12, align);
         lineY += lineH + 2;
 
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "W A S D", "Rörelse");
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "Pilar", "Rörelse (alt)");
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "Mellanslag", "Framryckning");
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "H", "Visa/dölj hjälp");
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, L.LeftToRightRun("W A S D"), L.Text("HelpMove"));
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, L.Text("KeyArrows"), L.Text("HelpMoveAlt"));
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, L.Text("KeySpace"), L.Text("HelpAdvance"));
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "H", L.Text("HelpToggle"));
 
         lineY += 8;
 
         // Section: Anfall
         canvas.FontColor = Colors.LimeGreen;
-        canvas.FontSize = 12;
-        canvas.DrawString("Anfall",
-            new RectF(keyX, lineY, panelW - 40, lineH),
-            G.HorizontalAlignment.Left, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, L.Text("HelpAttack"), new RectF(px + 18, lineY, panelW - 36, lineH), 12, align);
         lineY += lineH + 2;
 
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "Q", "Passa uppåt");
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "E", "Passa nedåt");
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "F", "Skjut");
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "Q", L.Text("PassUp"));
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "E", L.Text("PassDown"));
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "F", L.Text("HelpShoot"));
 
         lineY += 8;
 
         // Section: Försvar
         canvas.FontColor = Colors.Orange;
-        canvas.FontSize = 12;
-        canvas.DrawString("Försvar",
-            new RectF(keyX, lineY, panelW - 40, lineH),
-            G.HorizontalAlignment.Left, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, L.Text("HelpDefense"), new RectF(px + 18, lineY, panelW - 36, lineH), 12, align);
         lineY += lineH + 2;
 
-        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "R", "Byt försvarare");
+        DrawHelpLine(canvas, keyX, descX, ref lineY, lineH, keyW, descW, "R", L.Text("SwitchDefender"));
 
         // Footer
         canvas.FontColor = Color.FromArgb("#AAFFFFFF");
-        canvas.FontSize = 10;
-        canvas.DrawString("Tryck H för att stänga",
-            new RectF(px, py + panelH - 28, panelW, 20),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, L.Text("HelpClose"), new RectF(px + 12, py + panelH - 28, panelW - 24, 20), 11);
 #endif
     }
 
-    static void DrawHelpLine(ICanvas canvas, float keyX, float descX, ref float y, float h, float keyW, float descW, string key, string desc)
+    void DrawHelpLine(ICanvas canvas, float keyX, float descX, ref float y, float h, float keyW, float descW, string key, string desc)
     {
         // Key badge
         canvas.FillColor = Color.FromArgb("#44FFFFFF");
-        float badgeW = Math.Min(keyW, key.Length * 10 + 16);
-        canvas.FillRoundedRectangle(keyX, y + 2, badgeW, h - 4, 6);
+        canvas.FillRoundedRectangle(keyX, y + 2, keyW, Math.Max(0, h - 4), 6);
 
         canvas.FontColor = Colors.White;
-        canvas.FontSize = 11;
-        canvas.DrawString(key,
-            new RectF(keyX, y, badgeW, h),
-            G.HorizontalAlignment.Center, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, key, new RectF(keyX + 4, y, keyW - 8, h), 11);
 
         // Description
         canvas.FontColor = Color.FromArgb("#DDFFFFFF");
-        canvas.FontSize = 11;
-        canvas.DrawString(desc,
-            new RectF(descX, y, descW, h),
-            G.HorizontalAlignment.Left, G.VerticalAlignment.Center);
+        DrawFittedText(canvas, desc, new RectF(descX, y, descW, h), 11,
+            L.IsRightToLeft ? G.HorizontalAlignment.Right : G.HorizontalAlignment.Left);
 
         y += h;
     }
