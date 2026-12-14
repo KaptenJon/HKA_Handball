@@ -7,17 +7,29 @@ on:
     branches: [ master, main ]
 
 jobs:
+  automation-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 #v7.1.0
+        with:
+          node-version: '26'
+      - name: Validate Squad automation contracts
+        run: node --test .github/scripts/squad-automation.test.cjs
+
   build-android:
     runs-on: ubuntu-latest
     
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v5
+      uses: actions/setup-dotnet@v6
       with:
-        dotnet-version: '10.0.x'
-        dotnet-quality: 'preview'
+        dotnet-version: '11.0.x'
+        dotnet-quality: 'ga'
 
     - name: Install MAUI workload
       run: dotnet workload install maui-android
@@ -26,11 +38,11 @@ jobs:
       run: dotnet restore HKA_Handball/HKA_Handball.csproj
 
     - name: Build Android Debug
-      run: dotnet build HKA_Handball/HKA_Handball.csproj -f net10.0-android -c Debug --no-restore
+      run: dotnet build HKA_Handball/HKA_Handball.csproj -f net11.0-android -c Debug --no-restore
 
     - name: Upload APK artifact
       uses: actions/upload-artifact@v7
       with:
         name: android-debug-apk
-        path: HKA_Handball/bin/Debug/net10.0-android/*.apk
+        path: HKA_Handball/bin/Debug/net11.0-android/*.apk
         retention-days: 14

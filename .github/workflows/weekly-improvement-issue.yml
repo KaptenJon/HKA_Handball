@@ -1,0 +1,146 @@
+name: Weekly Improvement Issue
+
+on:
+  schedule:
+    - cron: '45 22 * * 2'  # CET (UTC+1)
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+  actions: write
+
+concurrency:
+  group: weekly-improvement-issue-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  create-weekly-issue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create this week's improvement issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 #v9.0.0
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            async function dispatchIssue(issueNumber) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner,
+                repo,
+                workflow_id: "issue-agent-pipeline.yml",
+                ref: "${{ github.ref_name }}",
+                inputs: { issue_number: String(issueNumber) }
+              });
+              core.info(`Dispatched Issue Agent Pipeline for #${issueNumber}`);
+            }
+
+            function getIsoWeekInfo(date) {
+              const utcDate = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+              const dayNum = utcDate.getUTCDay() || 7;
+              utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum);
+              const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
+              const weekNo = Math.ceil((((utcDate - yearStart) / 86400000) + 1) / 7);
+              return {
+                year: utcDate.getUTCFullYear(),
+                week: weekNo
+              };
+            }
+
+            const now = new Date();
+            const { year, week } = getIsoWeekInfo(now);
+            const weekPadded = String(week).padStart(2, "0");
+            const weekLabel = `weekly-${year}-W${weekPadded}`;
+            const baseLabel = "weekly-improvement";
+
+            const title = `Weekly Improvement ${year}-W${weekPadded}`;
+
+            // Avoid duplicate issue creation for the same week.
+            const existing = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              labels: weekLabel,
+              per_page: 100
+            });
+
+            if (existing.length > 0) {
+              core.info(`Weekly issue already exists: #${existing[0].number}`);
+              await dispatchIssue(existing[0].number);
+              return;
+            }
+
+            async function ensureLabel(name, color, description) {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name });
+              } catch (error) {
+                if (error.status === 404) {
+                  await github.rest.issues.createLabel({ owner, repo, name, color, description });
+                } else {
+                  throw error;
+                }
+              }
+            }
+
+            await ensureLabel(baseLabel, "0e8a16", "Auto-created weekly app improvement issues");
+            await ensureLabel("auto-agent-candidate", "1d76db", "Issues created for automated improvement pipeline");
+            await ensureLabel(weekLabel, "5319e7", `Week marker for ${year} W${weekPadded}`);
+
+            // Keep the prompt grounded in a small, recent sample of prior weekly issues.
+            const historyResponse = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: "all",
+              labels: baseLabel,
+              sort: "updated",
+              direction: "desc",
+              per_page: 100
+            });
+            const history = historyResponse.data
+              .filter(issue => !issue.pull_request && issue.title !== title)
+              .slice(0, 5)
+              .map(issue => {
+                const historyTitle = JSON.stringify(String(issue.title || "Untitled weekly improvement").slice(0, 160));
+                const description = String(issue.body || "No description provided.")
+                  .replace(/\s+/g, " ")
+                  .slice(0, 400);
+                return `- ${historyTitle}: ${JSON.stringify(description)}`;
+              });
+
+            const body = [
+              "## Weekly Improvement Goal",
+              "Review the current app and repository, then propose several specific, distinct improvement ideas grounded in what the code and game actually do.",
+              "",
+              "### Review and suggestions",
+              "- Inspect the current UI and the gameplay/general match experience; cover both areas in your suggestions.",
+              "- Give multiple distinct suggestions. For each, explain the likely player impact and point to relevant screens, systems, or code areas.",
+              "- Avoid generic ideas and avoid repeating or lightly rewording recent weekly improvements listed below.",
+              "- After presenting the suggestions, select and implement one small, high-value improvement.",
+              "",
+              "### Recent weekly improvements (historical reference only)",
+              ...(history.length > 0
+                ? history
+                : ["No prior weekly improvements found. Avoid generic or recycled ideas and ground suggestions in the current app and code."]),
+              "",
+              "### Acceptance criteria",
+              "- The selected improvement is implemented and verified.",
+              "- Preserve authentic handball rules and gameplay.",
+              "- Android build still succeeds.",
+              "",
+              "### Notes",
+              "- Keep changes offline-first and privacy-respecting.",
+              "- Prefer small, high-quality improvements over broad changes."
+            ].join("\n");
+
+            const created = await github.rest.issues.create({
+              owner,
+              repo,
+              title,
+              body,
+              labels: [baseLabel, "auto-agent-candidate", weekLabel]
+            });
+
+            core.info(`Created weekly improvement issue #${created.data.number}`);
+
+            await dispatchIssue(created.data.number);
