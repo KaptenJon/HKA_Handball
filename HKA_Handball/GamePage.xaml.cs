@@ -1126,6 +1126,13 @@ public class GameState
     // Suspension display
     public int HomeSuspensionCount => HomePlayers.Count(p => p.IsSuspended);
     public int AwaySuspensionCount => AwayPlayers.Count(p => p.IsSuspended);
+
+    /// <summary>Match-clock seconds until the team's next suspended player returns, or 0.</summary>
+    public double HomeNextReturnSeconds => NextReturnSeconds(HomePlayers);
+    public double AwayNextReturnSeconds => NextReturnSeconds(AwayPlayers);
+
+    static double NextReturnSeconds(Actor[] team) => team.Where(p => p.IsSuspended)
+        .Select(p => p.SuspensionGameSecondsRemaining).DefaultIfEmpty(0).Min();
     public int BallCarrierStepCount => _carrierStepCount;
     public double BallCarrierHoldSeconds => _carrierHoldSeconds;
     public bool BallCarrierHasDribbled => _carrierHasDribbled;
@@ -6041,10 +6048,17 @@ public class GameDrawable : IDrawable
         float halfW = (pillW - 8) / 2;
         if (homeSus > 0)
             DrawSuspensionPill(canvas, new RectF(pillX, indicatorY, halfW, pillH), HomeColor,
-                L.Format("HomeSuspensions", homeSus));
+                $"{L.Format("HomeSuspensions", homeSus)} · {CountdownText(_state.HomeNextReturnSeconds)}");
         if (awaySus > 0)
             DrawSuspensionPill(canvas, new RectF(pillX + halfW + 8, indicatorY, halfW, pillH), AwayColor,
-                L.Format("AwaySuspensions", awaySus));
+                $"{L.Format("AwaySuspensions", awaySus)} · {CountdownText(_state.AwayNextReturnSeconds)}");
+    }
+
+    // Rounded up so the countdown never shows 0:00 while a player is still off court.
+    static string CountdownText(double matchSeconds)
+    {
+        int seconds = (int)Math.Ceiling(matchSeconds);
+        return $"{seconds / 60}:{seconds % 60:00}";
     }
 
     void DrawSuspensionPill(ICanvas canvas, RectF bounds, Color teamColor, string text)
