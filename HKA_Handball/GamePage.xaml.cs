@@ -1127,6 +1127,10 @@ public class GameState
     public int HomeSuspensionCount => HomePlayers.Count(p => p.IsSuspended);
     public int AwaySuspensionCount => AwayPlayers.Count(p => p.IsSuspended);
 
+    /// <summary>Score at the half-time break; meaningful in the second half.</summary>
+    public int HalfTimeScoreHome { get; private set; }
+    public int HalfTimeScoreAway { get; private set; }
+
     /// <summary>Match-clock seconds until the team's next suspended player returns, or 0.</summary>
     public double HomeNextReturnSeconds => NextReturnSeconds(HomePlayers);
     public double AwayNextReturnSeconds => NextReturnSeconds(AwayPlayers);
@@ -1859,6 +1863,8 @@ public class GameState
                 if (CurrentHalf == 1)
                 {
                     IsHalfTime = true;
+                    HalfTimeScoreHome = ScoreHome;
+                    HalfTimeScoreAway = ScoreAway;
                     _halfTimeCountdown = HalfTimeDisplayTicks;
                     SetStatusOverride("HALVTID", HalfTimeDisplayTicks);
                     GameEvent?.Invoke(GameEventType.HalfTime);
@@ -4034,6 +4040,8 @@ public class GameState
     {
         ScoreHome = 0;
         ScoreAway = 0;
+        HalfTimeScoreHome = 0;
+        HalfTimeScoreAway = 0;
         CurrentHalf = 1;
         MatchClockSeconds = 0;
         IsHalfTime = false;
@@ -5755,6 +5763,15 @@ public class GameDrawable : IDrawable
         canvas.FontColor = AranasWhite;
         DrawFittedText(canvas, L.Format("Score", _state.ScoreHome, _state.ScoreAway),
             new RectF(card.X + 12, top + 26, card.Width - 24, fontSize + 10), fontSize, fixedDirection: true);
+
+        // Handball results are conventionally written with the half-time score in parentheses.
+        if (_state.CurrentHalf == 2)
+        {
+            canvas.FontColor = Color.FromArgb("#C5D6E8");
+            DrawFittedText(canvas,
+                $"({L.Format("Score", _state.HalfTimeScoreHome, _state.HalfTimeScoreAway)})",
+                new RectF(card.X + 12, top + 36 + fontSize, card.Width - 24, 16), 13, fixedDirection: true);
+        }
     }
 
     void DrawMatchOverlay(ICanvas canvas, RectF dirtyRect)
