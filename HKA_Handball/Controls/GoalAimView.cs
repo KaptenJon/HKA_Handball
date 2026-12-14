@@ -1,5 +1,6 @@
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
+using L = HKA_Handball.Services.Localization;
 
 namespace HKA_Handball.Controls;
 
@@ -77,6 +78,8 @@ public class GoalAimView : ContentView
     class GoalAimDrawable : IDrawable
     {
         readonly GoalAimView _owner;
+        readonly string _caption = L.CanvasParagraph(L.Text("AimShoot"));
+        float? _captionWidth;
         public GoalAimDrawable(GoalAimView owner) => _owner = owner;
 
         public void Draw(ICanvas canvas, RectF dirtyRect)
@@ -165,8 +168,10 @@ public class GoalAimView : ContentView
                 canvas.DrawLine(x, goalTop, Math.Min(x + 8, goalLeft + goalWidth), goalTop);
             }
             canvas.FontColor = Color.FromArgb("#BBDDFF");
-            canvas.FontSize = 10;
-            canvas.DrawString("SIKTA / SKJUT", 0, h - 14, w, 14,
+            const float captionSize = 10;
+            _captionWidth ??= canvas.GetStringSize(_caption, Microsoft.Maui.Graphics.Font.Default, captionSize).Width;
+            canvas.FontSize = Math.Min(captionSize, captionSize * Math.Max(0, w - 8) / Math.Max(1, _captionWidth.Value));
+            canvas.DrawString(_caption, 4, h - 16, Math.Max(0, w - 8), 16,
                 HorizontalAlignment.Center, VerticalAlignment.Center);
         }
     }

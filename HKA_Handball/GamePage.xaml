@@ -1,48 +1,125 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:controls="clr-namespace:HKA_Handball.Controls"
+             xmlns:l="clr-namespace:HKA_Handball.Services"
              x:Class="HKA_Handball.GamePage"
-             Title="HKA Handball"
+             Title="{l:Loc Key=AppTitle}"
+             FlowDirection="LeftToRight"
              NavigationPage.HasNavigationBar="False"
              BackgroundColor="{StaticResource ArenaNavy}">
     <Grid>
         <GraphicsView x:Name="GameView"
-                      HorizontalOptions="FillAndExpand"
-                      VerticalOptions="FillAndExpand">
+                      HorizontalOptions="Fill"
+                      VerticalOptions="Fill">
             <GraphicsView.GestureRecognizers>
                 <TapGestureRecognizer Tapped="OnTapped" />
             </GraphicsView.GestureRecognizers>
         </GraphicsView>
 
         <Button x:Name="CameraButton"
-                Text="Kamera: TV fast"
                 HorizontalOptions="End"
                 VerticalOptions="Start"
                 Margin="8"
-                Padding="10,4"
+                Padding="12,4"
                 HeightRequest="44"
-                FontSize="11"
-                BackgroundColor="#DF0D1928"
+                FontSize="13" LineBreakMode="WordWrap"
+                FontAttributes="Bold"
+                BackgroundColor="#E616283D"
+                BorderColor="#5D7C9C"
+                BorderWidth="1"
                 TextColor="#F4F4F4"
-                CornerRadius="12"
-                SemanticProperties.Description="Byt mellan fast TV-kamera, följande TV-kamera och plan taktisk kamera"
+                CornerRadius="14"
+                SemanticProperties.Description="{l:Loc Key=CameraDescription}"
                 Clicked="OnCameraClicked" />
+
+        <Button x:Name="PauseButton"
+                Text="{l:Loc Key=Pause}"
+                HorizontalOptions="Start"
+                VerticalOptions="Start"
+                Margin="8"
+                Padding="12,4"
+                HeightRequest="44"
+                MinimumWidthRequest="72"
+                FontSize="13" LineBreakMode="WordWrap"
+                FontAttributes="Bold"
+                BackgroundColor="#E616283D"
+                BorderColor="#5D7C9C"
+                BorderWidth="1"
+                TextColor="#F4F4F4"
+                CornerRadius="14"
+                SemanticProperties.Description="{l:Loc Key=PauseDescription}"
+                Clicked="OnPauseClicked" />
+
+        <!-- Explicit end-of-match / pause actions so restarting is never an accidental court tap -->
+        <Border x:Name="MatchActionsPanel"
+                HorizontalOptions="Center"
+                VerticalOptions="End"
+                Margin="12,0,12,12"
+                Padding="8"
+                BackgroundColor="#F2112236"
+                Stroke="#4B6682"
+                StrokeThickness="1"
+                StrokeShape="RoundRectangle 24"
+                IsVisible="False">
+            <Border.Shadow>
+                <Shadow Brush="#000000" Offset="0,4" Radius="12" Opacity="0.5" />
+            </Border.Shadow>
+            <FlexLayout Wrap="Wrap" JustifyContent="Center" AlignItems="Center">
+                <Button x:Name="ResumeButton"
+                        Text="{l:Loc Key=Resume}"
+                        FontSize="15"
+                        FontAttributes="Bold"
+                        HeightRequest="48"
+                        MinimumWidthRequest="92" Margin="4" LineBreakMode="WordWrap"
+                        BackgroundColor="#0A4FC4"
+                        TextColor="White"
+                        CornerRadius="14"
+                        Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=ResumeDescription}"
+                        Clicked="OnPauseClicked" />
+                <Button x:Name="NewMatchButton"
+                        Text="{l:Loc Key=NewMatch}"
+                        FontSize="15"
+                        FontAttributes="Bold"
+                        HeightRequest="48"
+                        MinimumWidthRequest="92" Margin="4" LineBreakMode="WordWrap"
+                        BackgroundColor="#0A4FC4"
+                        TextColor="White"
+                        CornerRadius="14"
+                        Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=NewMatchDescription}"
+                        Clicked="OnNewMatchClicked" />
+                <Button x:Name="MenuButton"
+                        Text="{l:Loc Key=Menu}"
+                        FontSize="15"
+                        FontAttributes="Bold"
+                        HeightRequest="48"
+                        MinimumWidthRequest="80" Margin="4" LineBreakMode="WordWrap"
+                        BackgroundColor="#243D56"
+                        BorderColor="#5D7C9C"
+                        TextColor="White"
+                        CornerRadius="14"
+                        Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=MenuDescription}"
+                        Clicked="OnMenuClicked" />
+            </FlexLayout>
+        </Border>
 
         <!-- Status badge top center, below the scoreboard -->
         <Border x:Name="StatusBadge"
                 HorizontalOptions="Center"
                 VerticalOptions="Start"
                 Margin="12,62,12,0"
-                Padding="10,6"
-                BackgroundColor="#E616283D"
-                Stroke="{StaticResource PanelStroke}"
+                Padding="10,7,14,7"
+                BackgroundColor="#EC112236"
+                Stroke="#4B6682"
                 StrokeThickness="1"
                 StrokeShape="RoundRectangle 18"
                 InputTransparent="True">
             <Border.Shadow>
-                <Shadow Brush="#80000000" Offset="0,3" Radius="8" Opacity="0.35" />
+                <Shadow Brush="#000000" Offset="0,4" Radius="12" Opacity="0.5" />
             </Border.Shadow>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
                 <BoxView x:Name="StatusAccent"
                          WidthRequest="4"
                          CornerRadius="2"
@@ -51,7 +128,7 @@
                 <Label x:Name="StatusLabel"
                        Grid.Column="1"
                        TextColor="#F4F4F4"
-                       FontSize="12"
+                       FontSize="13"
                        LineBreakMode="WordWrap"
                        MaxLines="2"
                        FontAttributes="Bold"
@@ -74,7 +151,7 @@
                 <Shadow Brush="#80000000" Offset="0,4" Radius="10" Opacity="0.35" />
             </Border.Shadow>
             <controls:JoystickView x:Name="Joystick" WidthRequest="112" HeightRequest="112"
-                                   SemanticProperties.Description="Flytta hemmaspelaren" />
+                                   SemanticProperties.Description="{l:Loc Key=MoveHome}" />
         </Border>
 
         <!-- PLAYER 1 RIGHT THUMB: Action buttons (single-player and two-player, left side) -->
@@ -95,24 +172,27 @@
                   RowSpacing="6" ColumnSpacing="6">
 
                 <!-- Attack controls (visible when attacking) -->
-                <Button x:Name="PassUpButton" Text="↑ Pass" FontSize="14"
+                <Button x:Name="PassUpButton" Text="{l:Loc Key=PassUpButton}" FontSize="14" FontAttributes="Bold" LineBreakMode="WordWrap"
                         BackgroundColor="#003DA5" TextColor="White" CornerRadius="12"
                         HeightRequest="44" MinimumWidthRequest="76"
                         Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=PassUp}"
                         Pressed="OnPassUp" />
-                <Button x:Name="PassDownButton" Grid.Column="1" Text="↓ Pass" FontSize="14"
+                <Button x:Name="PassDownButton" Grid.Column="1" Text="{l:Loc Key=PassDownButton}" FontSize="14" FontAttributes="Bold" LineBreakMode="WordWrap"
                         BackgroundColor="#003DA5" TextColor="White" CornerRadius="12"
                         HeightRequest="44" MinimumWidthRequest="76"
                         Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=PassDown}"
                         Pressed="OnPassDown" />
                 <controls:GoalAimView x:Name="HomeGoalAim" Grid.Row="1" Grid.ColumnSpan="2"
-                        HeightRequest="128" SemanticProperties.Description="Tryck i målet för att sikta och skjuta" />
+                        HeightRequest="128" SemanticProperties.Description="{l:Loc Key=AimDescription}" />
 
                 <!-- Defense controls (visible when defending) -->
-                <Button x:Name="SwitchDefenderButton" Grid.ColumnSpan="2" Text="Byt försvarare" FontSize="14"
+                <Button x:Name="SwitchDefenderButton" Grid.ColumnSpan="2" Text="{l:Loc Key=SwitchDefender}" FontSize="14" FontAttributes="Bold" LineBreakMode="WordWrap"
                         BackgroundColor="#B7791F" TextColor="White" CornerRadius="12"
                         HeightRequest="44" MinimumWidthRequest="76"
                         Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=SwitchDefender}"
                         Pressed="OnSwitchDefender" />
             </Grid>
         </Border>
@@ -132,7 +212,7 @@
                 <Shadow Brush="#80000000" Offset="0,4" Radius="10" Opacity="0.35" />
             </Border.Shadow>
             <controls:JoystickView x:Name="Joystick2" WidthRequest="112" HeightRequest="112"
-                                   SemanticProperties.Description="Flytta bortaspelaren" />
+                                   SemanticProperties.Description="{l:Loc Key=MoveAway}" />
         </Border>
 
         <!-- PLAYER 2 LEFT THUMB: Action buttons for away team (two-player mode only) -->
@@ -154,24 +234,27 @@
                   RowSpacing="6" ColumnSpacing="6">
 
                 <!-- Away attack controls -->
-                <Button x:Name="AwayPassUpButton" Text="↑ Pass" FontSize="14"
+                <Button x:Name="AwayPassUpButton" Text="{l:Loc Key=PassUpButton}" FontSize="14" FontAttributes="Bold" LineBreakMode="WordWrap"
                         BackgroundColor="#B71C1C" TextColor="White" CornerRadius="12"
                         HeightRequest="44" MinimumWidthRequest="76"
                         Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=AwayPassUp}"
                         Pressed="OnAwayPassUp" />
-                <Button x:Name="AwayPassDownButton" Grid.Column="1" Text="↓ Pass" FontSize="14"
+                <Button x:Name="AwayPassDownButton" Grid.Column="1" Text="{l:Loc Key=PassDownButton}" FontSize="14" FontAttributes="Bold" LineBreakMode="WordWrap"
                         BackgroundColor="#B71C1C" TextColor="White" CornerRadius="12"
                         HeightRequest="44" MinimumWidthRequest="76"
                         Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=AwayPassDown}"
                         Pressed="OnAwayPassDown" />
                 <controls:GoalAimView x:Name="AwayGoalAim" Grid.Row="1" Grid.ColumnSpan="2"
-                        HeightRequest="128" SemanticProperties.Description="Tryck i målet för att sikta och skjuta" />
+                        HeightRequest="128" SemanticProperties.Description="{l:Loc Key=AimDescription}" />
 
                 <!-- Away defense controls -->
-                <Button x:Name="AwaySwitchDefenderButton" Grid.ColumnSpan="2" Text="Byt försvarare" FontSize="14"
+                <Button x:Name="AwaySwitchDefenderButton" Grid.ColumnSpan="2" Text="{l:Loc Key=SwitchDefender}" FontSize="14" FontAttributes="Bold" LineBreakMode="WordWrap"
                         BackgroundColor="#B7791F" TextColor="White" CornerRadius="12"
                         HeightRequest="44" MinimumWidthRequest="76"
                         Style="{StaticResource PressableButtonStyle}"
+                        SemanticProperties.Description="{l:Loc Key=AwaySwitchDefender}"
                         Pressed="OnAwaySwitchDefender" />
             </Grid>
         </Border>
