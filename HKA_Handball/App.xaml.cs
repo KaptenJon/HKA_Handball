@@ -6,6 +6,7 @@ namespace HKA_Handball
     {
         public App(SoundManager soundManager)
         {
+            Localization.Initialize();
             InitializeComponent();
             _soundManager = soundManager;
         }
@@ -14,12 +15,14 @@ namespace HKA_Handball
 
         protected override Window CreateWindow(IActivationState? activationState)
         {
-            return new Window(new NavigationPage(new MainMenuPage(_soundManager))
-            {
-                BarBackgroundColor = Color.FromArgb("#0D1928"),
-                BarTextColor = Colors.White
-            })
-            { Title = "HKA Handball" };
+            return new Window(CreateNavigation(new MainMenuPage(_soundManager)))
+            { Title = Localization.Text("AppTitle") };
         }
+
+        internal static NavigationPage CreateNavigation(MainMenuPage menu) => new(menu)
+        {
+            BarBackgroundColor = Color.FromArgb("#0D1928"),
+            BarTextColor = Colors.White
+        };
     }
 }

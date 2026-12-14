@@ -8,11 +8,17 @@ A free, offline handball game built with .NET MAUI.
 - 🏐 **Handball rules** – goal area, free throws, goalkeeper saves
 - 📱 **Fully offline** – no internet, no ads, no data collection
 - 🆓 **100% free** – open source, no in-app purchases
+- 🏟️ **Matchday setup** – guided kit and difficulty selection, a live match preview,
+  and a responsive start panel for portrait and landscape screens
+- **Touch-friendly match flow** – pause or resume play, return to the menu,
+  and explicitly start a new game after full time
+- **28 offline languages** – start with the system language, or remember a
+  language selected in the setup screen
 - 🏟️ **Indoor arena presentation** – maple court, painted goal areas, striped
   goals, shaded player kits and ball, and compact high-contrast match controls
 - **TV camera** – an elevated long-side view with upright, depth-sorted players.
-  The camera button cycles between **TV fast** (the whole court), **TV följ**
-  (a closer view that smoothly follows the ball) and **plan** (a flat tactical
+  The camera button cycles between **fixed TV** (the whole court), **following TV**
+  (a closer view that smoothly follows the ball) and **tactical** (a flat
   view), without changing play. The following view widens to keep controlled
   defenders and the ball visible. Panning stops while the match is paused.
 
@@ -41,7 +47,7 @@ above the floor. Fixed simulation steps catch up after brief dropped frames.
 The menu's team-colour palettes wrap on smaller screens. Match controls resize
 for compact landscape windows and local two-player play. White markers identify
 the ball carrier; gold markers identify the controlled defender. The mini goal
-labelled **SIKTA / SKJUT** spans both pass-button columns and keeps the goal's
+labelled **Aim / Shoot** spans both pass-button columns and keeps the goal's
 3:2 proportions. Taps map to the visible posts (left/centre/right), including
 when the goal is centred within a compact control. Match notices focus on goals,
 free throws, penalties, suspensions and meaningful turnovers or restarts.
@@ -65,22 +71,62 @@ remain immediate. Releasing manual input hands the player's current movement
 speed back to the automatic movement.
 
 Attacking roles and lanes stay fixed when the ball carrier changes or a teammate
-is suspended. Wings stay wide, backs retain their lanes, and the blue pivot keeps
-a central position instead of continuously oscillating. Players take straight
-routes to their positions whenever legal, with a short detour only when needed
-to avoid a goal area. Passing no longer sends the passer toward a different lane.
+is suspended. Once settled, off-ball players make short, staggered supporting
+adjustments: backs offer a passing lane, wings adjust their width, and the pivot
+slides toward the ball side along six metres. Players also hold their position
+between decisions rather than constantly bouncing or moving in lockstep.
+Players take straight routes whenever legal, with a short detour only when
+needed to avoid a goal area. Passing does not send the passer into another role.
 
 ### Team defense
 
-Both blue (home) and red (away) defend in a stable **3–3 formation**: three field
+Both home and away defend in a stable **3–3 formation**: three field
 players stay close to, but outside, the six-metre goal area, with three further forward.
 Both rows shift together toward the ball side. Only one front-row defender
 applies limited pressure, while the others retain their lanes rather than
-swarming the same attacker. Players return to their defensive roles after
-possession changes and restarts; suspensions leave the remaining roles intact.
-The selected blue defender remains manually controllable in single-player mode,
+swarming the same attacker. Settled defenders step out near the ball and tuck
+in on the far side, with smooth, individually timed adjustments. Players return
+to their defensive roles after possession changes and restarts; suspensions
+leave the remaining roles intact.
+The selected home defender remains manually controllable in single-player mode,
 and both teams' selected defenders remain controllable in local two-player mode.
 Goalkeeper behaviour is unchanged.
+
+### Sound effects
+
+All effects are bundled offline, with separate leather-ball pass, throw,
+keeper-save and interception cues. Goals use a net impact and restrained arena
+response; single, double and final whistle patterns distinguish stoppages,
+halftime and full time. Short gameplay effects have bounded overlapping voices,
+while celebrations do not stack. Muting stops playback immediately, and match
+audio stops when pausing, leaving or backgrounding the app.
+
+The original procedural audio is reproducible with
+`node tools\generate-sounds.mjs`. Run
+`node tools\generate-sounds.mjs --check` to verify the packaged WAVs, cue
+inventory, headroom, fades and whistle timing. No external audio-generation
+service, copyrighted recordings or runtime downloads are used.
+
+### Languages
+
+The initial language follows the device; unsupported locales fall back to
+English. The setup language picker lists native language names, remembers a
+manual choice, and includes a System option to follow the device again.
+Arabic and Urdu use right-to-left text without reversing court coordinates or
+the players' controls.
+
+The 18 largest languages by total speakers in the
+[Ethnologue 2026 ranking](https://www.ethnologue.com/insights/ethnologue200/)
+are covered: English, Mandarin Chinese (Simplified), Hindi, Spanish, Standard
+Arabic, French, Bengali, Portuguese, Indonesian, Urdu, Russian, German,
+Japanese, Nigerian Pidgin, Egyptian Arabic, Marathi, Vietnamese and Telugu.
+Handball coverage adds Swedish, Danish, Norwegian Bokmål, Croatian, Hungarian,
+Slovenian, Icelandic, Dutch, Romanian and Serbian (Latin).
+
+All catalogs are bundled under `HKA_Handball\Resources\Localization`.
+Run `node tools\check-localization.mjs` to check the complete language inventory,
+nonempty translations and matching format placeholders. These checks do not
+replace native-speaker linguistic review or runtime glyph/layout inspection.
 
 ## Download
 
