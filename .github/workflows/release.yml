@@ -12,6 +12,9 @@ jobs:
   release-android:
     runs-on: ubuntu-latest
 
+    env:
+      HAS_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
 
@@ -134,3 +137,15 @@ jobs:
           HKA_Handball/bin/Release/net11.0-android/publish/*.aab
           ${{ steps.package_symbols.outputs.symbols_created == 'true' && 'native-debug-symbols.zip' || '' }}
         generate_release_notes: true
+
+    - name: Upload to Google Play Console
+      if: env.HAS_PLAY_SERVICE_ACCOUNT == 'true'
+      uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 #v1.1.5
+      with:
+        serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        packageName: com.kaptenjon.hkahandball
+        releaseFiles: HKA_Handball/bin/Release/net11.0-android/publish/*-Signed.aab
+        track: internal
+        status: draft
+        debugSymbols: ${{ steps.package_symbols.outputs.symbols_created == 'true' && 'native-debug-symbols.zip' || '' }}
+        releaseName: ${{ github.ref_name }}
