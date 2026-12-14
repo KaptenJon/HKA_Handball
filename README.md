@@ -9,7 +9,8 @@ A free, offline handball game built with .NET MAUI.
 - 📱 **Fully offline** – no internet, no ads, no data collection
 - 🆓 **100% free** – open source, no in-app purchases
 - 🏟️ **Matchday setup** – guided kit and difficulty selection, a live match preview,
-  and a responsive start panel for portrait and landscape screens
+  and a responsive start panel for portrait and landscape screens; your last kits,
+  difficulty and sound choice are remembered on the device
 - **Touch-friendly match flow** – pause or resume play, return to the menu,
   and explicitly start a new game after full time
 - **28 offline languages** – start with the system language, or remember a

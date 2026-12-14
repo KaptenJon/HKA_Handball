@@ -28,7 +28,16 @@ public partial class MainMenuPage : ContentPage
     int _selectedHomeColorIndex;
     int _selectedAwayColorIndex;
 
-    public MainMenuPage(SoundManager soundManager) : this(soundManager, Difficulty.Medium, 0, 1) { }
+    public MainMenuPage(SoundManager soundManager) : this(soundManager, MatchSetupStore.Load(ColorPresets.Length))
+    {
+    }
+
+    MainMenuPage(SoundManager soundManager, (Difficulty Difficulty, int HomeColor, int AwayColor) setup)
+        : this(soundManager, setup.Difficulty, setup.HomeColor, setup.AwayColor)
+    {
+        soundManager.Enabled = MatchSetupStore.SoundEnabled;
+        SoundSwitch.IsToggled = soundManager.Enabled;
+    }
 
     MainMenuPage(SoundManager soundManager, Difficulty difficulty, int homeColor, int awayColor)
     {
@@ -159,6 +168,7 @@ public partial class MainMenuPage : ContentPage
     void OnSelectEasy(object? sender, EventArgs e)
     {
         _selectedDifficulty = Difficulty.Easy;
+        SaveSetup();
         _soundManager.PlayClick();
         UpdateDifficultyButtons();
     }
@@ -166,6 +176,7 @@ public partial class MainMenuPage : ContentPage
     void OnSelectMedium(object? sender, EventArgs e)
     {
         _selectedDifficulty = Difficulty.Medium;
+        SaveSetup();
         _soundManager.PlayClick();
         UpdateDifficultyButtons();
     }
@@ -173,6 +184,7 @@ public partial class MainMenuPage : ContentPage
     void OnSelectHard(object? sender, EventArgs e)
     {
         _selectedDifficulty = Difficulty.Hard;
+        SaveSetup();
         _soundManager.PlayClick();
         UpdateDifficultyButtons();
     }
@@ -304,6 +316,7 @@ public partial class MainMenuPage : ContentPage
     void OnSoundToggled(object? sender, ToggledEventArgs e)
     {
         _soundManager.Enabled = e.Value;
+        MatchSetupStore.SoundEnabled = e.Value;
     }
 
     void BuildColorSwatches()
@@ -361,8 +374,12 @@ public partial class MainMenuPage : ContentPage
                 _selectedHomeColorIndex = _selectedAwayColorIndex;
             _selectedAwayColorIndex = index;
         }
+        SaveSetup();
         UpdateColorSwatches();
     }
+
+    void SaveSetup() =>
+        MatchSetupStore.Save(_selectedDifficulty, _selectedHomeColorIndex, _selectedAwayColorIndex);
 
     void UpdateColorSwatches()
     {
