@@ -171,15 +171,16 @@ AAB each time. You still review and roll out the release in Google Play Console.
 ### Create a Google Play service account
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), open (or create)
-   a project linked to your Google Play developer account.
+   a project and enable the **Google Play Android Developer API** for it.
 2. Go to **IAM & Admin → Service Accounts → Create Service Account**.
 3. Give it a name (e.g., `github-play-deploy`) and click **Done**.
 4. On the service account row, click **⋮ → Manage keys → Add Key → Create new
-   key → JSON**. Download the JSON file.
+   key → JSON**. Download the JSON file and keep it out of the repository.
 5. In [Google Play Console](https://play.google.com/console/) go to
-   **Settings → API access** and link the Cloud project you just used.
-6. Grant the service account **Release manager** (or at minimum **Release to
-   production / Manage releases**) permission for your app.
+   **Users and permissions → Invite new users** and enter the service account's
+   email address.
+6. Grant it access to this app only, with permission to release to testing
+   tracks. Add production permission only if you later change the track.
 
 ### Add the secret to GitHub
 
@@ -190,7 +191,8 @@ Actions → New repository secret):
 | ---------------------------------- | ------------------------------------------ |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Full contents of the downloaded JSON file   |
 
-When this secret is present the release workflow will upload the signed AAB and
+The first AAB for a new app must be uploaded manually in Play Console; the API
+cannot create it. When this secret is present the release workflow will upload the signed AAB and
 native debug symbols to the **internal testing** track as a **draft**. You can
 then open Google Play Console, add release notes, and promote the release to
 production (or any other track) when ready.
